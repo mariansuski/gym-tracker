@@ -22,6 +22,11 @@ export type WorkoutCreateInput = {
   exercises: ExerciseInput[];
 };
 
+export type WorkoutSaveResult = {
+  id: number;
+  merged: boolean;
+};
+
 export type ExerciseSet = {
   id: number;
   set_number: number;

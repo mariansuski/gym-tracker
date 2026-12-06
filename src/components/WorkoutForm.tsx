@@ -1,12 +1,14 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import type { ExerciseInput, Person } from "@/lib/types";
+import { useEffect, useState, type FormEvent } from "react";
+import type { ExerciseInput, Person, Workout } from "@/lib/types";
 
 type Props = {
   people: Person[];
   onPeopleChange: (people: Person[]) => void;
   onSaved: () => void;
+  editing: Workout | null;
+  onCancelEdit: () => void;
 };
 
 type DraftSet = { reps: string; weightKg: string };
@@ -25,7 +27,40 @@ function emptyExercise(): DraftExercise {
   return { name: "", sets: [{ reps: "8", weightKg: "" }] };
 }
 
-export function WorkoutForm({ people, onPeopleChange, onSaved }: Props) {
+function workoutToDraft(workout: Workout): {
+  workoutDate: string;
+  personId: number;
+  exercises: DraftExercise[];
+} {
+  return {
+    workoutDate: workout.workout_date.slice(0, 10),
+    personId: workout.person_id,
+    exercises:
+      workout.exercises.length === 0
+        ? [emptyExercise()]
+        : workout.exercises.map((ex) => ({
+            name: ex.name,
+            sets:
+              ex.sets.length === 0
+                ? [{ reps: "8", weightKg: "" }]
+                : ex.sets.map((s) => ({
+                    reps: String(s.reps),
+                    weightKg:
+                      s.weight_kg == null || s.weight_kg === ""
+                        ? ""
+                        : String(Number(s.weight_kg)),
+                  })),
+          })),
+  };
+}
+
+export function WorkoutForm({
+  people,
+  onPeopleChange,
+  onSaved,
+  editing,
+  onCancelEdit,
+}: Props) {
   const [workoutDate, setWorkoutDate] = useState(todayIso);
   const [personMode, setPersonMode] = useState<"existing" | "new">(
     people.length ? "existing" : "new",
@@ -38,6 +73,18 @@ export function WorkoutForm({ people, onPeopleChange, onSaved }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!editing) return;
+    const draft = workoutToDraft(editing);
+    setWorkoutDate(draft.workoutDate);
+    setPersonId(draft.personId);
+    setPersonMode("existing");
+    setNewPersonName("");
+    setExercises(draft.exercises);
+    setError(null);
+    setOk(null);
+  }, [editing]);
 
   function updateExercise(index: number, patch: Partial<DraftExercise>) {
     setExercises((prev) =>
@@ -87,6 +134,11 @@ export function WorkoutForm({ people, onPeopleChange, onSaved }: Props) {
     );
   }
 
+  function resetCreateForm() {
+    setExercises([emptyExercise()]);
+    setWorkoutDate(todayIso());
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError(null);
@@ -116,14 +168,22 @@ export function WorkoutForm({ people, onPeopleChange, onSaved }: Props) {
           };
 
     try {
-      const res = await fetch("/api/workouts", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
+      const res = await fetch(
+        editing ? `/api/workouts/${editing.id}` : "/api/workouts",
+        {
+          method: editing ? "PUT" : "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        },
+      );
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error ?? "Nie udało się zapisać treningu");
+        setError(
+          data.error ??
+            (editing
+              ? "Nie udało się zapisać zmian"
+              : "Nie udało się zapisać treningu"),
+        );
         return;
       }
 
@@ -143,8 +203,22 @@ export function WorkoutForm({ people, onPeopleChange, onSaved }: Props) {
         }
       }
 
-      setExercises([emptyExercise()]);
-      setOk("Trening zapisany");
+      if (editing) {
+        setOk(
+          data.merged
+            ? "Zmiany zapisane i połączone z dniem treningowym"
+            : "Dzień treningowy zaktualizowany",
+        );
+        onCancelEdit();
+        resetCreateForm();
+      } else {
+        setExercises([emptyExercise()]);
+        setOk(
+          data.merged
+            ? "Dodano ćwiczenia do istniejącego dnia treningowego"
+            : "Trening zapisany",
+        );
+      }
       onSaved();
     } catch {
       setError("Błąd sieci — spróbuj ponownie");
@@ -155,6 +229,31 @@ export function WorkoutForm({ people, onPeopleChange, onSaved }: Props) {
 
   return (
     <form onSubmit={handleSubmit} className="animate-rise space-y-8">
+      {editing && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-teal/10 px-3 py-2">
+          <p className="text-sm text-teal-deep">
+            Edytujesz dzień treningowy z{" "}
+            <span className="font-semibold">
+              {editing.workout_date.slice(0, 10).split("-").reverse().join(".")}
+            </span>
+            {" · "}
+            {editing.person_name}
+          </p>
+          <button
+            type="button"
+            className="text-xs font-semibold text-steel hover:text-ink"
+            onClick={() => {
+              onCancelEdit();
+              resetCreateForm();
+              setError(null);
+              setOk(null);
+            }}
+          >
+            Anuluj edycję
+          </button>
+        </div>
+      )}
+
       <div className="grid gap-5 sm:grid-cols-2">
         <label className="block space-y-1.5">
           <span className="text-xs font-semibold uppercase tracking-[0.16em] text-steel">
@@ -174,15 +273,17 @@ export function WorkoutForm({ people, onPeopleChange, onSaved }: Props) {
             <span className="text-xs font-semibold uppercase tracking-[0.16em] text-steel">
               Osoba
             </span>
-            <button
-              type="button"
-              className="text-xs font-semibold text-teal hover:text-teal-deep"
-              onClick={() =>
-                setPersonMode((m) => (m === "existing" ? "new" : "existing"))
-              }
-            >
-              {personMode === "existing" ? "+ Nowa osoba" : "Wybierz z listy"}
-            </button>
+            {!editing && (
+              <button
+                type="button"
+                className="text-xs font-semibold text-teal hover:text-teal-deep"
+                onClick={() =>
+                  setPersonMode((m) => (m === "existing" ? "new" : "existing"))
+                }
+              >
+                {personMode === "existing" ? "+ Nowa osoba" : "Wybierz z listy"}
+              </button>
+            )}
           </div>
           {personMode === "existing" && people.length > 0 ? (
             <select
@@ -217,8 +318,10 @@ export function WorkoutForm({ people, onPeopleChange, onSaved }: Props) {
               Ćwiczenia
             </h2>
             <p className="mt-1 text-sm text-steel">
-              Do {MAX_EXERCISES} ćwiczeń · każda seria: powtórzenia i opcjonalny
-              ciężar (kg)
+              Do {MAX_EXERCISES} ćwiczeń na dzień · każda seria: powtórzenia i
+              opcjonalny ciężar (kg)
+              {!editing &&
+                " · kolejne zapisy tego samego dnia łączą się w jeden trening"}
             </p>
           </div>
           <span className="shrink-0 text-sm tabular-nums text-steel">
@@ -350,7 +453,11 @@ export function WorkoutForm({ people, onPeopleChange, onSaved }: Props) {
       )}
 
       <button type="submit" className="btn-primary w-full sm:w-auto" disabled={saving}>
-        {saving ? "Zapisywanie…" : "Zapisz trening"}
+        {saving
+          ? "Zapisywanie…"
+          : editing
+            ? "Zapisz zmiany"
+            : "Zapisz trening"}
       </button>
     </form>
   );
