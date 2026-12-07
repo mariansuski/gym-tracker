@@ -6,6 +6,8 @@ import type { Workout, WorkoutListItem } from "@/lib/types";
 type Props = {
   workouts: WorkoutListItem[];
   onChanged: () => void;
+  onEdit: (workout: Workout) => void;
+  editingId: number | null;
 };
 
 function formatDate(iso: string): string {
@@ -13,7 +15,12 @@ function formatDate(iso: string): string {
   return `${d}.${m}.${y}`;
 }
 
-export function WorkoutList({ workouts, onChanged }: Props) {
+export function WorkoutList({
+  workouts,
+  onChanged,
+  onEdit,
+  editingId,
+}: Props) {
   const [openId, setOpenId] = useState<number | null>(null);
   const [detail, setDetail] = useState<Workout | null>(null);
   const [loadingId, setLoadingId] = useState<number | null>(null);
@@ -36,8 +43,22 @@ export function WorkoutList({ workouts, onChanged }: Props) {
     }
   }
 
+  async function loadForEdit(id: number) {
+    setLoadingId(id);
+    try {
+      const res = await fetch(`/api/workouts/${id}`);
+      if (res.ok) {
+        const workout: Workout = await res.json();
+        onEdit(workout);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    } finally {
+      setLoadingId(null);
+    }
+  }
+
   async function remove(id: number) {
-    if (!confirm("Usunąć ten trening?")) return;
+    if (!confirm("Usunąć ten dzień treningowy?")) return;
     const res = await fetch(`/api/workouts/${id}`, { method: "DELETE" });
     if (res.ok || res.status === 204) {
       if (openId === id) {
@@ -70,6 +91,11 @@ export function WorkoutList({ workouts, onChanged }: Props) {
                 {formatDate(w.workout_date)}
                 <span className="mx-2 text-steel/40">·</span>
                 <span className="font-normal text-steel">{w.person_name}</span>
+                {editingId === w.id && (
+                  <span className="ml-2 text-xs font-semibold text-teal">
+                    (edycja)
+                  </span>
+                )}
               </p>
               <p className="text-xs text-steel">
                 {w.exercise_count}{" "}
@@ -106,13 +132,22 @@ export function WorkoutList({ workouts, onChanged }: Props) {
                       </ul>
                     </div>
                   ))}
-                  <button
-                    type="button"
-                    className="text-xs font-semibold text-ember hover:underline"
-                    onClick={() => remove(w.id)}
-                  >
-                    Usuń trening
-                  </button>
+                  <div className="flex flex-wrap gap-4">
+                    <button
+                      type="button"
+                      className="text-xs font-semibold text-teal hover:underline"
+                      onClick={() => loadForEdit(w.id)}
+                    >
+                      Edytuj dzień
+                    </button>
+                    <button
+                      type="button"
+                      className="text-xs font-semibold text-ember hover:underline"
+                      onClick={() => remove(w.id)}
+                    >
+                      Usuń dzień
+                    </button>
+                  </div>
                 </div>
               )}
             </div>

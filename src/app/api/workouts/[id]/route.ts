@@ -1,6 +1,18 @@
 import { requireViewer, noStoreHeaders } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import type { Exercise, ExerciseSet, Workout } from "@/lib/types";
+import type { Exercise, ExerciseSet, Workout, WorkoutCreateInput } from "@/lib/types";
+import {
+  MAX_EXERCISES,
+  appendExercises,
+  countExercises,
+  findDayWorkoutId,
+  mergeNotes,
+  nextExercisePosition,
+  normalizeNotes,
+  replaceExercises,
+  resolvePersonId,
+  validateWorkoutPayload,
+} from "@/lib/workout-validation";
 
 export const dynamic = "force-dynamic";
 
@@ -80,6 +92,86 @@ export async function GET(request: Request, { params }: Params) {
   };
 
   return Response.json(result, { headers: noStoreHeaders });
+}
+
+export async function PUT(request: Request, { params }: Params) {
+  const identity = await requireViewer(request);
+  if (identity instanceof Response) return identity;
+
+  const { id } = await params;
+  if (!/^\d+$/.test(id)) {
+    return Response.json({ error: "Nie znaleziono" }, { status: 404 });
+  }
+  const workoutId = Number(id);
+
+  const existing = await sql<{ id: number }>(
+    "select id from workouts where id = $1",
+    [workoutId],
+  );
+  if (!existing[0]) {
+    return Response.json({ error: "Nie znaleziono" }, { status: 404 });
+  }
+
+  let body: WorkoutCreateInput;
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "Nieprawidłowe dane" }, { status: 400 });
+  }
+
+  const validationError = validateWorkoutPayload(body);
+  if (validationError) {
+    return Response.json({ error: validationError }, { status: 400 });
+  }
+
+  const person = await resolvePersonId(sql, body);
+  if (!person.ok) {
+    return Response.json({ error: person.error }, { status: person.status });
+  }
+
+  const notes = normalizeNotes(body.notes);
+  const collisionId = await findDayWorkoutId(
+    sql,
+    person.personId,
+    body.workoutDate,
+    workoutId,
+  );
+
+  // Editing into another person's same-day workout: move content there and drop this row.
+  if (collisionId != null) {
+    const targetCount = await countExercises(sql, collisionId);
+    if (targetCount + body.exercises.length > MAX_EXERCISES) {
+      return Response.json(
+        {
+          error: `Docelowy dzień treningowy ma już ${targetCount} ćwiczeń. Łącznie max ${MAX_EXERCISES}.`,
+        },
+        { status: 400 },
+      );
+    }
+
+    const startPosition = await nextExercisePosition(sql, collisionId);
+    await appendExercises(sql, collisionId, body.exercises, startPosition);
+    await mergeNotes(sql, collisionId, notes);
+    await sql("delete from workouts where id = $1", [workoutId]);
+
+    return Response.json(
+      { id: collisionId, merged: true },
+      { headers: noStoreHeaders },
+    );
+  }
+
+  await sql(
+    `update workouts
+     set person_id = $2, workout_date = $3::date, notes = $4
+     where id = $1`,
+    [workoutId, person.personId, body.workoutDate, notes],
+  );
+  await replaceExercises(sql, workoutId, body.exercises);
+
+  return Response.json(
+    { id: workoutId, merged: false },
+    { headers: noStoreHeaders },
+  );
 }
 
 export async function DELETE(request: Request, { params }: Params) {

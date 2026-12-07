@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { Person, WorkoutListItem } from "@/lib/types";
+import type { Person, Workout, WorkoutListItem } from "@/lib/types";
 import { SummaryView } from "./SummaryView";
 import { WorkoutForm } from "./WorkoutForm";
 import { WorkoutList } from "./WorkoutList";
@@ -13,6 +13,7 @@ export function AppShell() {
   const [people, setPeople] = useState<Person[]>([]);
   const [workouts, setWorkouts] = useState<WorkoutListItem[]>([]);
   const [ready, setReady] = useState(false);
+  const [editing, setEditing] = useState<Workout | null>(null);
 
   const refresh = useCallback(async () => {
     const [peopleRes, workoutsRes] = await Promise.all([
@@ -74,13 +75,23 @@ export function AppShell() {
               people={people}
               onPeopleChange={setPeople}
               onSaved={refresh}
+              editing={editing}
+              onCancelEdit={() => setEditing(null)}
             />
           </section>
           <section>
             <h2 className="mb-4 font-display text-2xl tracking-tight text-ink">
-              Ostatnie treningi
+              Dni treningowe
             </h2>
-            <WorkoutList workouts={workouts} onChanged={refresh} />
+            <WorkoutList
+              workouts={workouts}
+              onChanged={refresh}
+              editingId={editing?.id ?? null}
+              onEdit={(workout) => {
+                setEditing(workout);
+                setTab("trening");
+              }}
+            />
           </section>
         </div>
       ) : (
