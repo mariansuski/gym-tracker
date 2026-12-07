@@ -16,13 +16,24 @@ export function AppShell() {
   const [editing, setEditing] = useState<Workout | null>(null);
 
   const refresh = useCallback(async () => {
-    const [peopleRes, workoutsRes] = await Promise.all([
-      fetch("/api/people"),
-      fetch("/api/workouts"),
-    ]);
-    if (peopleRes.ok) setPeople(await peopleRes.json());
-    if (workoutsRes.ok) setWorkouts(await workoutsRes.json());
-    setReady(true);
+    try {
+      const [peopleRes, workoutsRes] = await Promise.all([
+        fetch("/api/people"),
+        fetch("/api/workouts"),
+      ]);
+      if (peopleRes.ok) {
+        const peopleJson: unknown = await peopleRes.json().catch(() => null);
+        if (Array.isArray(peopleJson)) setPeople(peopleJson as Person[]);
+      }
+      if (workoutsRes.ok) {
+        const workoutsJson: unknown = await workoutsRes.json().catch(() => null);
+        if (Array.isArray(workoutsJson)) {
+          setWorkouts(workoutsJson as WorkoutListItem[]);
+        }
+      }
+    } finally {
+      setReady(true);
+    }
   }, []);
 
   useEffect(() => {

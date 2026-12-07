@@ -180,12 +180,13 @@ export async function nextExercisePosition(
   ) => Promise<T[]>,
   workoutId: number,
 ): Promise<number> {
-  const rows = await sql<{ max_pos: number | null }>(
+  const rows = await sql<{ max_pos: number | string | null }>(
     "select max(position) as max_pos from exercises where workout_id = $1",
     [workoutId],
   );
   const max = rows[0]?.max_pos;
-  return max == null ? 0 : max + 1;
+  if (max == null || max === "") return 0;
+  return Number(max) + 1;
 }
 
 export async function countExercises(
