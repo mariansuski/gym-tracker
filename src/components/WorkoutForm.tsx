@@ -1,7 +1,26 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { ExerciseInput, Person, Workout } from "@/lib/types";
+
+function apiErrorMessage(
+  data: { error?: unknown; reason?: unknown },
+  fallback: string,
+): string {
+  if (typeof data.error === "string" && data.error.trim()) {
+    if (data.error === "sign_in_required" || data.error === "unauthorized") {
+      return "Sesja wygasła — odśwież stronę i zaloguj się ponownie";
+    }
+    if (data.error === "forbidden") {
+      return "Brak dostępu";
+    }
+    return data.error;
+  }
+  if (typeof data.reason === "string" && data.reason.trim()) {
+    return data.reason;
+  }
+  return fallback;
+}
 
 type Props = {
   people: Person[];
@@ -71,6 +90,7 @@ export function WorkoutForm({
   const [newPersonName, setNewPersonName] = useState("");
   const [exercises, setExercises] = useState<DraftExercise[]>([emptyExercise()]);
   const [saving, setSaving] = useState(false);
+  const savingLock = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
 
@@ -141,6 +161,8 @@ export function WorkoutForm({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (savingLock.current) return;
+    savingLock.current = true;
     setError(null);
     setOk(null);
     setSaving(true);
@@ -179,10 +201,12 @@ export function WorkoutForm({
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(
-          data.error ??
-            (editing
+          apiErrorMessage(
+            data,
+            editing
               ? "Nie udało się zapisać zmian"
-              : "Nie udało się zapisać treningu"),
+              : "Nie udało się zapisać treningu",
+          ),
         );
         return;
       }
@@ -223,6 +247,7 @@ export function WorkoutForm({
     } catch {
       setError("Błąd sieci — spróbuj ponownie");
     } finally {
+      savingLock.current = false;
       setSaving(false);
     }
   }
