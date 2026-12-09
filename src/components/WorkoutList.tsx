@@ -8,6 +8,7 @@ type Props = {
   onChanged: () => void;
   onEdit: (workout: Workout) => void;
   editingId: number | null;
+  emptyHint?: string;
 };
 
 function formatDate(iso: string): string {
@@ -20,6 +21,7 @@ export function WorkoutList({
   onChanged,
   onEdit,
   editingId,
+  emptyHint = "Brak zapisanych treningów. Dodaj pierwszy w zakładce Ćwiczenie.",
 }: Props) {
   const [openId, setOpenId] = useState<number | null>(null);
   const [detail, setDetail] = useState<Workout | null>(null);
@@ -71,9 +73,7 @@ export function WorkoutList({
 
   if (workouts.length === 0) {
     return (
-      <p className="animate-fade text-sm text-steel">
-        Brak zapisanych treningów. Dodaj pierwszy powyżej.
-      </p>
+      <p className="animate-fade text-sm text-steel">{emptyHint}</p>
     );
   }
 
