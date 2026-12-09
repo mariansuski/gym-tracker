@@ -3,9 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Person, Workout, WorkoutListItem } from "@/lib/types";
 import { AddExerciseForm } from "./AddExerciseForm";
+import { DaysView } from "./DaysView";
 import { SummaryView } from "./SummaryView";
-import { WorkoutForm } from "./WorkoutForm";
-import { WorkoutList } from "./WorkoutList";
 
 type Tab = "cwiczenie" | "trening" | "podsumowanie";
 
@@ -95,31 +94,18 @@ export function AppShell() {
           onSaved={refresh}
         />
       ) : tab === "trening" ? (
-        <div className="space-y-12">
-          <section>
-            <WorkoutForm
-              people={people}
-              onPeopleChange={setPeople}
-              onSaved={refresh}
-              editing={editing}
-              onCancelEdit={() => setEditing(null)}
-            />
-          </section>
-          <section>
-            <h2 className="mb-4 font-display text-2xl tracking-tight text-ink">
-              Dni treningowe
-            </h2>
-            <WorkoutList
-              workouts={workouts}
-              onChanged={refresh}
-              editingId={editing?.id ?? null}
-              onEdit={(workout) => {
-                setEditing(workout);
-                setTab("trening");
-              }}
-            />
-          </section>
-        </div>
+        <DaysView
+          people={people}
+          workouts={workouts}
+          onPeopleChange={setPeople}
+          onChanged={refresh}
+          editing={editing}
+          onEdit={(workout) => {
+            setEditing(workout);
+            setTab("trening");
+          }}
+          onCancelEdit={() => setEditing(null)}
+        />
       ) : (
         <SummaryView people={people} />
       )}
