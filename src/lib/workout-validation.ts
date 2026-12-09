@@ -231,3 +231,152 @@ export async function mergeNotes(
     merged,
   ]);
 }
+
+export async function findExerciseOnDay(
+  sql: <T = Record<string, unknown>>(
+    text: string,
+    params?: unknown[],
+  ) => Promise<T[]>,
+  workoutId: number,
+  exerciseName: string,
+): Promise<{ id: number; setCount: number; nextSetNumber: number } | null> {
+  const rows = await sql<{ id: number }>(
+    `select id from exercises
+     where workout_id = $1 and lower(name) = lower($2)
+     order by position asc, id asc
+     limit 1`,
+    [workoutId, exerciseName.trim()],
+  );
+  if (!rows[0]) return null;
+
+  const counts = await sql<{ c: number; max_set: number | string | null }>(
+    `select count(*)::int as c, max(set_number) as max_set
+     from exercise_sets where exercise_id = $1`,
+    [rows[0].id],
+  );
+  const setCount = counts[0]?.c ?? 0;
+  const maxSet = counts[0]?.max_set;
+  const nextSetNumber =
+    maxSet == null || maxSet === "" ? 1 : Number(maxSet) + 1;
+  return { id: rows[0].id, setCount, nextSetNumber };
+}
+
+export type UpsertResult =
+  | { ok: true; exerciseId: number; startingSetNumber: number }
+  | { ok: false; error: string };
+
+/** Append sets to an existing same-name exercise on the day, or create the exercise. */
+export async function upsertExerciseOntoDay(
+  sql: <T = Record<string, unknown>>(
+    text: string,
+    params?: unknown[],
+  ) => Promise<T[]>,
+  workoutId: number,
+  exercise: ExerciseInput,
+): Promise<UpsertResult> {
+  const name = exercise.name.trim();
+  const existing = await findExerciseOnDay(sql, workoutId, name);
+
+  if (existing) {
+    if (existing.setCount + exercise.sets.length > MAX_SETS) {
+      return {
+        ok: false,
+        error: `Ćwiczenie „${name}” ma już ${existing.setCount} serii. Łącznie max ${MAX_SETS}.`,
+      };
+    }
+    let setNumber = existing.nextSetNumber;
+    const startingSetNumber = setNumber;
+    for (const set of exercise.sets) {
+      await sql(
+        `insert into exercise_sets (exercise_id, set_number, reps, weight_kg)
+         values ($1, $2, $3, $4)`,
+        [existing.id, setNumber, set.reps, set.weightKg],
+      );
+      setNumber += 1;
+    }
+    return { ok: true, exerciseId: existing.id, startingSetNumber };
+  }
+
+  const currentCount = await countExercises(sql, workoutId);
+  if (currentCount + 1 > MAX_EXERCISES) {
+    return {
+      ok: false,
+      error: `Ten dzień treningowy ma już ${currentCount} ćwiczeń. Łącznie max ${MAX_EXERCISES}.`,
+    };
+  }
+  if (exercise.sets.length > MAX_SETS) {
+    return {
+      ok: false,
+      error: `Maksymalnie ${MAX_SETS} serii na ćwiczenie`,
+    };
+  }
+
+  const startPosition = await nextExercisePosition(sql, workoutId);
+  const inserted = await sql<{ id: number }>(
+    `insert into exercises (workout_id, name, position)
+     values ($1, $2, $3)
+     returning id`,
+    [workoutId, name, startPosition],
+  );
+  const exerciseId = inserted[0].id;
+  for (let s = 0; s < exercise.sets.length; s++) {
+    const set = exercise.sets[s];
+    await sql(
+      `insert into exercise_sets (exercise_id, set_number, reps, weight_kg)
+       values ($1, $2, $3, $4)`,
+      [exerciseId, s + 1, set.reps, set.weightKg],
+    );
+  }
+  return { ok: true, exerciseId, startingSetNumber: 1 };
+}
+
+export async function upsertExercisesOntoDay(
+  sql: <T = Record<string, unknown>>(
+    text: string,
+    params?: unknown[],
+  ) => Promise<T[]>,
+  workoutId: number,
+  exercises: ExerciseInput[],
+): Promise<UpsertResult> {
+  let last: UpsertResult = { ok: false, error: "Brak ćwiczeń" };
+  for (const exercise of exercises) {
+    last = await upsertExerciseOntoDay(sql, workoutId, exercise);
+    if (!last.ok) return last;
+  }
+  return last;
+}
+
+export function validateAppendExercisePayload(body: {
+  workoutDate?: string;
+  exerciseName?: string;
+  sets?: ExerciseInput["sets"];
+}): string | null {
+  if (!body.workoutDate || !isValidDate(body.workoutDate)) {
+    return "Podaj poprawną datę";
+  }
+  const name = body.exerciseName?.trim() ?? "";
+  if (!name || name.length > 120) {
+    return "Podaj nazwę ćwiczenia (max 120 znaków)";
+  }
+  if (!Array.isArray(body.sets) || body.sets.length === 0) {
+    return "Dodaj co najmniej jedną serię";
+  }
+  if (body.sets.length > MAX_SETS) {
+    return `Maksymalnie ${MAX_SETS} serii naraz`;
+  }
+  for (const set of body.sets) {
+    if (!Number.isInteger(set.reps) || set.reps < 1 || set.reps > 1000) {
+      return "Powtórzenia muszą być liczbą od 1 do 1000";
+    }
+    if (
+      set.weightKg != null &&
+      (typeof set.weightKg !== "number" ||
+        Number.isNaN(set.weightKg) ||
+        set.weightKg < 0 ||
+        set.weightKg > 2000)
+    ) {
+      return "Ciężar musi być liczbą od 0 do 2000 kg";
+    }
+  }
+  return null;
+}

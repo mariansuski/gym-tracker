@@ -2,14 +2,15 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { Person, Workout, WorkoutListItem } from "@/lib/types";
+import { AddExerciseForm } from "./AddExerciseForm";
 import { SummaryView } from "./SummaryView";
 import { WorkoutForm } from "./WorkoutForm";
 import { WorkoutList } from "./WorkoutList";
 
-type Tab = "trening" | "podsumowanie";
+type Tab = "cwiczenie" | "trening" | "podsumowanie";
 
 export function AppShell() {
-  const [tab, setTab] = useState<Tab>("trening");
+  const [tab, setTab] = useState<Tab>("cwiczenie");
   const [people, setPeople] = useState<Person[]>([]);
   const [workouts, setWorkouts] = useState<WorkoutListItem[]>([]);
   const [ready, setReady] = useState(false);
@@ -55,21 +56,29 @@ export function AppShell() {
       </header>
 
       <nav
-        className="animate-rise mb-8 flex gap-6 border-b border-steel/15"
+        className="animate-rise mb-8 flex gap-4 overflow-x-auto border-b border-steel/15 pb-px sm:gap-6"
         style={{ animationDelay: "80ms" }}
         aria-label="Sekcje"
       >
         <button
           type="button"
-          className="tab-btn"
-          data-active={tab === "trening"}
-          onClick={() => setTab("trening")}
+          className="tab-btn shrink-0"
+          data-active={tab === "cwiczenie"}
+          onClick={() => setTab("cwiczenie")}
         >
-          Trening
+          Ćwiczenie
         </button>
         <button
           type="button"
-          className="tab-btn"
+          className="tab-btn shrink-0"
+          data-active={tab === "trening"}
+          onClick={() => setTab("trening")}
+        >
+          Dzień
+        </button>
+        <button
+          type="button"
+          className="tab-btn shrink-0"
           data-active={tab === "podsumowanie"}
           onClick={() => setTab("podsumowanie")}
         >
@@ -79,6 +88,12 @@ export function AppShell() {
 
       {!ready ? (
         <p className="animate-pulse-soft text-sm text-steel">Ładowanie…</p>
+      ) : tab === "cwiczenie" ? (
+        <AddExerciseForm
+          people={people}
+          onPeopleChange={setPeople}
+          onSaved={refresh}
+        />
       ) : tab === "trening" ? (
         <div className="space-y-12">
           <section>

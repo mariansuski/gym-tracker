@@ -3,14 +3,12 @@ import { catchRouteError, jsonError } from "@/lib/api-error";
 import { isUniqueViolation, sql } from "@/lib/db";
 import type { WorkoutCreateInput, WorkoutListItem } from "@/lib/types";
 import {
-  MAX_EXERCISES,
   appendExercises,
-  countExercises,
   findDayWorkoutId,
   mergeNotes,
-  nextExercisePosition,
   normalizeNotes,
   resolvePersonId,
+  upsertExercisesOntoDay,
   validateWorkoutPayload,
 } from "@/lib/workout-validation";
 
@@ -21,15 +19,10 @@ async function appendToDay(
   exercises: WorkoutCreateInput["exercises"],
   notes: string | null,
 ): Promise<Response> {
-  const currentCount = await countExercises(sql, workoutId);
-  if (currentCount + exercises.length > MAX_EXERCISES) {
-    return jsonError(
-      `Ten dzień treningowy ma już ${currentCount} ćwiczeń. Łącznie max ${MAX_EXERCISES}.`,
-    );
+  const result = await upsertExercisesOntoDay(sql, workoutId, exercises);
+  if (!result.ok) {
+    return jsonError(result.error);
   }
-
-  const startPosition = await nextExercisePosition(sql, workoutId);
-  await appendExercises(sql, workoutId, exercises, startPosition);
   await mergeNotes(sql, workoutId, notes);
 
   return Response.json(
