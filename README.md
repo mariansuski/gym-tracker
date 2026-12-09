@@ -4,10 +4,10 @@ Aplikacja do logowania treningów siłowych i śledzenia postępów w czasie.
 
 ## Funkcje
 
-- Dodawanie treningu: data, osoba (tworzona z UI), do 40 ćwiczeń na dzień
-- Ćwiczenie = nazwa + serie (powtórzenia + opcjonalny ciężar kg na serię)
-- **Jeden dzień treningowy** na osobę i datę — kolejne zapisy tego samego dnia dopisują ćwiczenia
-- **Edycja** całego dnia treningowego (lista → Edytuj dzień)
+- Zakładka **Ćwiczenie**: szybkie dodawanie osoby/ćwiczenia i serii (+/− powtórzenia/ciężar) — mobile-first
+- Zakładka **Dzień**: pełny formularz dnia + lista/edycja dni treningowych
+- Ćwiczenie = nazwa + serie (powtórzenia + opcjonalny ciężar kg); kolejne serie kopiują poprzednią (domyślnie 8 powt.)
+- **Jeden dzień treningowy** na osobę i datę — kolejne zapisy dopisują ćwiczenia/serie (ta sama nazwa → kolejne numery serii)
 - Zakładka **Podsumowanie**: wybór osoby → wykresy postępu ciężaru/powtórzeń w czasie
 - Wspólna baza Postgres na Cursor Apps (lokalnie: PGlite w pamięci)
 

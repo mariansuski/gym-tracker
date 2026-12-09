@@ -1,26 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { apiErrorMessage, todayIso } from "@/lib/format";
 import type { ExerciseInput, Person, Workout } from "@/lib/types";
-
-function apiErrorMessage(
-  data: { error?: unknown; reason?: unknown },
-  fallback: string,
-): string {
-  if (typeof data.error === "string" && data.error.trim()) {
-    if (data.error === "sign_in_required" || data.error === "unauthorized") {
-      return "Sesja wygasła — odśwież stronę i zaloguj się ponownie";
-    }
-    if (data.error === "forbidden") {
-      return "Brak dostępu";
-    }
-    return data.error;
-  }
-  if (typeof data.reason === "string" && data.reason.trim()) {
-    return data.reason;
-  }
-  return fallback;
-}
 
 type Props = {
   people: Person[];
@@ -34,13 +16,6 @@ type DraftSet = { reps: string; weightKg: string };
 type DraftExercise = { name: string; sets: DraftSet[] };
 
 const MAX_EXERCISES = 40;
-
-function todayIso(): string {
-  const d = new Date();
-  const offset = d.getTimezoneOffset();
-  const local = new Date(d.getTime() - offset * 60_000);
-  return local.toISOString().slice(0, 10);
-}
 
 function emptyExercise(): DraftExercise {
   return { name: "", sets: [{ reps: "8", weightKg: "" }] };

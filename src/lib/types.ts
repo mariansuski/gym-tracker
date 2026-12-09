@@ -27,6 +27,23 @@ export type WorkoutSaveResult = {
   merged: boolean;
 };
 
+/** Quick-add one exercise (or more sets of an existing one) onto a training day. */
+export type AppendExerciseInput = {
+  personId?: number;
+  personName?: string;
+  workoutDate: string;
+  exerciseName: string;
+  sets: ExerciseSetInput[];
+};
+
+export type AppendExerciseResult = {
+  id: number;
+  merged: boolean;
+  exerciseId: number;
+  startingSetNumber: number;
+  appendedSets: number;
+};
+
 export type ExerciseSet = {
   id: number;
   set_number: number;

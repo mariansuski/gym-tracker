@@ -77,6 +77,11 @@ input[type="number"] {
   @apply transition hover:border-teal/40 hover:bg-white/70 active:scale-[0.98];
 }
 
+.stepper-btn {
+  @apply inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-steel/20 bg-white/70 text-2xl font-semibold leading-none text-ink;
+  @apply transition hover:border-teal/40 hover:bg-white active:scale-[0.96] active:bg-teal/10;
+}
+
 .tab-btn {
   @apply relative px-1 pb-2 text-sm font-semibold uppercase tracking-[0.14em] text-steel transition;
 }
