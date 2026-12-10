@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { reloadIfSignedOut } from "@/lib/session";
 import type { Person, Workout, WorkoutListItem } from "@/lib/types";
 import { AddExerciseForm } from "./AddExerciseForm";
 import { DaysView } from "./DaysView";
@@ -21,6 +22,7 @@ export function AppShell() {
         fetch("/api/people"),
         fetch("/api/workouts"),
       ]);
+      if (reloadIfSignedOut(peopleRes) || reloadIfSignedOut(workoutsRes)) return;
       if (peopleRes.ok) {
         const peopleJson: unknown = await peopleRes.json().catch(() => null);
         if (Array.isArray(peopleJson)) setPeople(peopleJson as Person[]);
@@ -38,10 +40,15 @@ export function AppShell() {
 
   useEffect(() => {
     void refresh();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, [refresh]);
 
   return (
-    <div className="relative z-10 mx-auto flex min-h-dvh w-full max-w-3xl flex-col px-4 pb-16 pt-8 sm:px-6 sm:pt-12">
+    <div className="relative z-10 mx-auto flex min-h-dvh w-full max-w-3xl flex-col safe-shell">
       <header className="animate-rise mb-10">
         <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.28em] text-teal">
           Trening · postęp · ciężar
