@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { apiErrorMessage, todayIso } from "@/lib/format";
 import type { Person, Workout } from "@/lib/types";
 import { CategoryPicker, resolvedCategoryName } from "./CategoryPicker";
@@ -116,7 +116,8 @@ export function AddExerciseForm({ people, onPeopleChange, onSaved }: Props) {
   const [newPersonName, setNewPersonName] = useState("");
   const [catalog, setCatalog] = useState<CatalogExercise[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [exerciseMode, setExerciseMode] = useState<"existing" | "new">("new");
+  const [exerciseMode, setExerciseMode] = useState<"existing" | "new">("existing");
+  const exerciseModeLocked = useRef(false);
   const [exerciseName, setExerciseName] = useState("");
   const [newExerciseName, setNewExerciseName] = useState("");
   const [categoryMode, setCategoryMode] = useState<"existing" | "new">("existing");
@@ -131,6 +132,19 @@ export function AddExerciseForm({ people, onPeopleChange, onSaved }: Props) {
   const savingLock = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+
+  const selectedCategory = resolvedCategoryName(
+    categories,
+    categoryMode,
+    categoryId,
+    newCategory,
+  );
+
+  const exercisesInCategory = useMemo(() => {
+    if (!selectedCategory) return [];
+    const key = selectedCategory.toLowerCase();
+    return catalog.filter((ex) => ex.category.toLowerCase() === key);
+  }, [catalog, selectedCategory]);
 
   const resolvedExerciseName =
     exerciseMode === "existing" ? exerciseName.trim() : newExerciseName.trim();
@@ -161,12 +175,6 @@ export function AddExerciseForm({ people, onPeopleChange, onSaved }: Props) {
             typeof (row as CatalogExercise).name === "string",
         );
         setCatalog(rows);
-        if (rows.length > 0) {
-          setExerciseMode((mode) =>
-            mode === "new" && !newExerciseName ? "existing" : mode,
-          );
-          setExerciseName((current) => current || rows[0].name);
-        }
       }
     }
     if (catRes.ok) {
@@ -208,6 +216,23 @@ export function AddExerciseForm({ people, onPeopleChange, onSaved }: Props) {
   useEffect(() => {
     void loadCatalog();
   }, [loadCatalog]);
+
+  useEffect(() => {
+    exerciseModeLocked.current = false;
+  }, [selectedCategory]);
+
+  useEffect(() => {
+    if (exerciseModeLocked.current) return;
+    if (exercisesInCategory.length === 0) {
+      setExerciseMode("new");
+      setExerciseName("");
+      return;
+    }
+    setExerciseMode("existing");
+    if (!exercisesInCategory.some((ex) => ex.name === exerciseName)) {
+      setExerciseName(exercisesInCategory[0].name);
+    }
+  }, [exerciseName, exercisesInCategory, selectedCategory]);
 
   useEffect(() => {
     void loadDay();
@@ -316,15 +341,18 @@ export function AddExerciseForm({ people, onPeopleChange, onSaved }: Props) {
     setSaving(true);
 
     const name = resolvedExerciseName;
+    const category = selectedCategory;
+    if (!category) {
+      setError("Wybierz lub dodaj kategorię");
+      savingLock.current = false;
+      setSaving(false);
+      return;
+    }
     const known = catalog.find(
       (ex) => ex.name.toLowerCase() === name.toLowerCase(),
     );
-    const category =
-      exerciseMode === "new" && !known
-        ? resolvedCategoryName(categories, categoryMode, categoryId, newCategory)
-        : known?.category;
-    if (exerciseMode === "new" && !known && !category) {
-      setError("Wybierz lub dodaj kategorię");
+    if (known && known.category.toLowerCase() !== category.toLowerCase()) {
+      setError(`„${known.name}” jest w kategorii ${known.category}`);
       savingLock.current = false;
       setSaving(false);
       return;
@@ -473,6 +501,16 @@ export function AddExerciseForm({ people, onPeopleChange, onSaved }: Props) {
         )}
       </div>
 
+      <CategoryPicker
+        categories={categories}
+        mode={categoryMode}
+        categoryId={categoryId}
+        newName={newCategory}
+        onModeChange={setCategoryMode}
+        onCategoryIdChange={setCategoryId}
+        onNewNameChange={setNewCategory}
+      />
+
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-semibold uppercase tracking-[0.16em] text-steel">
@@ -481,50 +519,44 @@ export function AddExerciseForm({ people, onPeopleChange, onSaved }: Props) {
           <button
             type="button"
             className="min-h-10 px-1 text-xs font-semibold text-teal hover:text-teal-deep"
-            onClick={() =>
-              setExerciseMode((m) => (m === "existing" ? "new" : "existing"))
-            }
+            onClick={() => {
+              exerciseModeLocked.current = true;
+              setExerciseMode((m) => (m === "existing" ? "new" : "existing"));
+            }}
           >
             {exerciseMode === "existing"
               ? "+ Nowe ćwiczenie"
-              : catalog.length
+              : exercisesInCategory.length
                 ? "Wybierz z listy"
                 : "+ Nowe ćwiczenie"}
           </button>
         </div>
-        {exerciseMode === "existing" && catalog.length > 0 ? (
+        {exerciseMode === "existing" && exercisesInCategory.length > 0 ? (
           <select
             className="field min-h-12 text-base"
             value={exerciseName}
             required
             onChange={(e) => setExerciseName(e.target.value)}
           >
-            {catalog.map((ex) => (
+            {exercisesInCategory.map((ex) => (
               <option key={ex.id} value={ex.name}>
-                {ex.category ? `${ex.name} · ${ex.category}` : ex.name}
+                {ex.name}
               </option>
             ))}
           </select>
         ) : (
-          <div className="space-y-3">
-            <input
-              className="field min-h-12 text-base"
-              placeholder="np. Przysiad"
-              required
-              maxLength={120}
-              value={newExerciseName}
-              onChange={(e) => setNewExerciseName(e.target.value)}
-            />
-            <CategoryPicker
-              categories={categories}
-              mode={categoryMode}
-              categoryId={categoryId}
-              newName={newCategory}
-              onModeChange={setCategoryMode}
-              onCategoryIdChange={setCategoryId}
-              onNewNameChange={setNewCategory}
-            />
-          </div>
+          <input
+            className="field min-h-12 text-base"
+            placeholder={
+              selectedCategory
+                ? `Nowe ćwiczenie w kategorii ${selectedCategory}`
+                : "np. Przysiad"
+            }
+            required
+            maxLength={120}
+            value={newExerciseName}
+            onChange={(e) => setNewExerciseName(e.target.value)}
+          />
         )}
         {existingOnDay && (
           <p className="text-sm text-teal-deep">
