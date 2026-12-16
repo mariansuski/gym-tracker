@@ -1,5 +1,6 @@
 import { requireViewer, noStoreHeaders } from "@/lib/auth";
 import { catchRouteError, jsonError } from "@/lib/api-error";
+import { ensureCatalogEntries } from "@/lib/catalog";
 import { isUniqueViolation, sql } from "@/lib/db";
 import type { WorkoutCreateInput, WorkoutListItem } from "@/lib/types";
 import {
@@ -87,6 +88,11 @@ export async function POST(request: Request) {
   }
 
   try {
+    const catalogError = await ensureCatalogEntries(sql, body.exercises);
+    if (catalogError) {
+      return jsonError(catalogError);
+    }
+
     const person = await resolvePersonId(sql, body);
     if (!person.ok) {
       return jsonError(person.error, person.status);

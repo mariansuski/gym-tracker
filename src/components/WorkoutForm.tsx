@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { apiErrorMessage, todayIso } from "@/lib/format";
 import type { ExerciseInput, Person, Workout } from "@/lib/types";
+import { CategoryPicker, resolvedCategoryName } from "./CategoryPicker";
+
+type Category = { id: number; name: string };
 
 type Props = {
   people: Person[];
@@ -13,12 +16,24 @@ type Props = {
 };
 
 type DraftSet = { reps: string; weightKg: string };
-type DraftExercise = { name: string; sets: DraftSet[] };
+type DraftExercise = {
+  name: string;
+  categoryMode: "existing" | "new";
+  categoryId: number | "";
+  newCategory: string;
+  sets: DraftSet[];
+};
 
 const MAX_EXERCISES = 40;
 
 function emptyExercise(): DraftExercise {
-  return { name: "", sets: [{ reps: "8", weightKg: "" }] };
+  return {
+    name: "",
+    categoryMode: "existing",
+    categoryId: "",
+    newCategory: "",
+    sets: [{ reps: "8", weightKg: "" }],
+  };
 }
 
 function workoutToDraft(workout: Workout): {
@@ -34,6 +49,9 @@ function workoutToDraft(workout: Workout): {
         ? [emptyExercise()]
         : workout.exercises.map((ex) => ({
             name: ex.name,
+            categoryMode: "new" as const,
+            categoryId: "" as const,
+            newCategory: ex.category ?? "",
             sets:
               ex.sets.length === 0
                 ? [{ reps: "8", weightKg: "" }]
@@ -64,10 +82,24 @@ export function WorkoutForm({
   );
   const [newPersonName, setNewPersonName] = useState("");
   const [exercises, setExercises] = useState<DraftExercise[]>([emptyExercise()]);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [saving, setSaving] = useState(false);
   const savingLock = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const res = await fetch("/api/categories");
+      if (!res.ok || cancelled) return;
+      const data: unknown = await res.json().catch(() => null);
+      if (!cancelled && Array.isArray(data)) setCategories(data as Category[]);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!editing) return;
@@ -144,12 +176,26 @@ export function WorkoutForm({
 
     const payloadExercises: ExerciseInput[] = exercises.map((ex) => ({
       name: ex.name.trim(),
+      category:
+        resolvedCategoryName(
+          categories,
+          ex.categoryMode,
+          ex.categoryId,
+          ex.newCategory,
+        ) || undefined,
       sets: ex.sets.map((s) => ({
         reps: Number(s.reps),
         weightKg:
           s.weightKg.trim() === "" ? null : Number(s.weightKg.replace(",", ".")),
       })),
     }));
+
+    if (payloadExercises.some((ex) => !ex.category)) {
+      setError("Każde ćwiczenie potrzebuje kategorii");
+      savingLock.current = false;
+      setSaving(false);
+      return;
+    }
 
     const body =
       personMode === "existing"
@@ -361,6 +407,21 @@ export function WorkoutForm({
                     Usuń
                   </button>
                 )}
+              </div>
+              <div className="mb-3">
+                <CategoryPicker
+                  categories={categories}
+                  mode={exercise.categoryMode}
+                  categoryId={exercise.categoryId}
+                  newName={exercise.newCategory}
+                  onModeChange={(categoryMode) => updateExercise(ei, { categoryMode })}
+                  onCategoryIdChange={(categoryId) =>
+                    updateExercise(ei, { categoryId, categoryMode: "existing" })
+                  }
+                  onNewNameChange={(newCategory) =>
+                    updateExercise(ei, { newCategory, categoryMode: "new" })
+                  }
+                />
               </div>
 
               <div className="space-y-2 pl-0 sm:pl-10">

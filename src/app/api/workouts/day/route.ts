@@ -49,10 +49,15 @@ export async function GET(request: Request) {
     const exercises = await sql<{
       id: number;
       name: string;
+      category: string | null;
       position: number;
     }>(
-      `select id, name, position from exercises
-       where workout_id = $1 order by position asc, id asc`,
+      `select e.id, e.name, cat.name as category, e.position
+       from exercises e
+       left join exercise_catalog c on lower(c.name) = lower(e.name)
+       left join exercise_categories cat on cat.id = c.category_id
+       where e.workout_id = $1
+       order by e.position asc, e.id asc`,
       [workoutId],
     );
 

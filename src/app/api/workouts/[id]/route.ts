@@ -1,5 +1,6 @@
 import { requireViewer, noStoreHeaders } from "@/lib/auth";
 import { catchRouteError, jsonError } from "@/lib/api-error";
+import { ensureCatalogEntries } from "@/lib/catalog";
 import { sql } from "@/lib/db";
 import type { Exercise, ExerciseSet, Workout, WorkoutCreateInput } from "@/lib/types";
 import {
@@ -51,10 +52,15 @@ export async function GET(request: Request, { params }: Params) {
     const exercises = await sql<{
       id: number;
       name: string;
+      category: string | null;
       position: number;
     }>(
-      `select id, name, position from exercises
-       where workout_id = $1 order by position asc, id asc`,
+      `select e.id, e.name, cat.name as category, e.position
+       from exercises e
+       left join exercise_catalog c on lower(c.name) = lower(e.name)
+       left join exercise_categories cat on cat.id = c.category_id
+       where e.workout_id = $1
+       order by e.position asc, e.id asc`,
       [Number(id)],
     );
 
@@ -127,6 +133,11 @@ export async function PUT(request: Request, { params }: Params) {
     );
     if (!existing[0]) {
       return jsonError("Nie znaleziono", 404);
+    }
+
+    const catalogError = await ensureCatalogEntries(sql, body.exercises);
+    if (catalogError) {
+      return jsonError(catalogError);
     }
 
     const person = await resolvePersonId(sql, body);

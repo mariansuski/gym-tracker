@@ -5,9 +5,10 @@ import { reloadIfSignedOut } from "@/lib/session";
 import type { Person, Workout, WorkoutListItem } from "@/lib/types";
 import { AddExerciseForm } from "./AddExerciseForm";
 import { DaysView } from "./DaysView";
+import { ExercisesView } from "./ExercisesView";
 import { SummaryView } from "./SummaryView";
 
-type Tab = "cwiczenie" | "trening" | "podsumowanie";
+type Tab = "cwiczenie" | "cwiczenia" | "trening" | "podsumowanie";
 
 export function AppShell() {
   const [tab, setTab] = useState<Tab>("cwiczenie");
@@ -62,7 +63,7 @@ export function AppShell() {
       </header>
 
       <nav
-        className="animate-rise mb-8 flex gap-4 overflow-x-auto border-b border-steel/15 pb-px sm:gap-6"
+        className="animate-rise mb-8 flex flex-wrap gap-x-4 gap-y-2 border-b border-steel/15 pb-px sm:gap-x-6"
         style={{ animationDelay: "80ms" }}
         aria-label="Sekcje"
       >
@@ -73,6 +74,14 @@ export function AppShell() {
           onClick={() => setTab("cwiczenie")}
         >
           Ćwiczenie
+        </button>
+        <button
+          type="button"
+          className="tab-btn shrink-0"
+          data-active={tab === "cwiczenia"}
+          onClick={() => setTab("cwiczenia")}
+        >
+          Ćwiczenia
         </button>
         <button
           type="button"
@@ -100,6 +109,8 @@ export function AppShell() {
           onPeopleChange={setPeople}
           onSaved={refresh}
         />
+      ) : tab === "cwiczenia" ? (
+        <ExercisesView onChanged={refresh} />
       ) : tab === "trening" ? (
         <DaysView
           people={people}
