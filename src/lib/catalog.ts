@@ -199,6 +199,93 @@ export async function ensureCatalogExercise(
   }
 }
 
+/**
+ * Rename a catalog exercise and/or move it to another category.
+ * Logged sets keep their history: every workout row with the old name
+ * (any casing) is renamed to the new name. Refuses a name already used
+ * by a different catalog exercise.
+ */
+export async function updateCatalogExercise(
+  db: Sql,
+  id: number,
+  rawName: string,
+  rawCategory: string,
+): Promise<
+  | { ok: true; exercise: CatalogExercise }
+  | { ok: false; error: string; status: number }
+> {
+  const current = await db<{ id: number; name: string }>(
+    `select id, name from exercise_catalog where id = $1`,
+    [id],
+  );
+  if (!current[0]) {
+    return { ok: false, error: "Nie znaleziono ćwiczenia", status: 404 };
+  }
+
+  const name = normalizeExerciseName(rawName);
+  if (!name) {
+    return {
+      ok: false,
+      error: `Ćwiczenie musi mieć nazwę (max ${MAX_EXERCISE_NAME} znaków)`,
+      status: 400,
+    };
+  }
+  const categoryName = normalizeCategoryName(rawCategory);
+  if (!categoryName) {
+    return {
+      ok: false,
+      error: `Kategoria musi mieć od 1 do ${MAX_CATEGORY_NAME} znaków`,
+      status: 400,
+    };
+  }
+
+  const clash = await db<{ id: number }>(
+    `select id from exercise_catalog
+     where lower(name) = lower($1) and id <> $2
+     limit 1`,
+    [name, id],
+  );
+  if (clash[0]) {
+    return {
+      ok: false,
+      error: `Ćwiczenie „${name}” już jest na liście`,
+      status: 409,
+    };
+  }
+
+  const category = await ensureCategory(db, categoryName);
+  if (!category.ok) {
+    return { ok: false, error: category.error, status: 400 };
+  }
+
+  const oldName = current[0].name;
+  try {
+    await db(
+      `update exercise_catalog set name = $2, category_id = $3 where id = $1`,
+      [id, name, category.id],
+    );
+  } catch (error) {
+    if (!isUniqueViolation(error)) throw error;
+    return {
+      ok: false,
+      error: `Ćwiczenie „${name}” już jest na liście`,
+      status: 409,
+    };
+  }
+
+  if (oldName.toLowerCase() !== name.toLowerCase() || oldName !== name) {
+    await db(
+      `update exercises set name = $2 where lower(name) = lower($1)`,
+      [oldName, name],
+    );
+  }
+
+  return {
+    ok: true,
+    exercise: { id, name, category: category.name },
+  };
+}
+
 export async function ensureCatalogEntries(
   db: Sql,
   exercises: { name: string; category?: string | null }[],
