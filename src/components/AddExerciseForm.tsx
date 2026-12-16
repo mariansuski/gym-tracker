@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { apiErrorMessage, todayIso } from "@/lib/format";
 import type { Person, Workout } from "@/lib/types";
+import { CategoryPicker, resolvedCategoryName } from "./CategoryPicker";
+
+type CatalogExercise = { id: number; name: string; category: string };
+type Category = { id: number; name: string };
 
 type Props = {
   people: Person[];
@@ -110,13 +114,19 @@ export function AddExerciseForm({ people, onPeopleChange, onSaved }: Props) {
   );
   const [personId, setPersonId] = useState<number | "">(people[0]?.id ?? "");
   const [newPersonName, setNewPersonName] = useState("");
-  const [exerciseNames, setExerciseNames] = useState<string[]>([]);
+  const [catalog, setCatalog] = useState<CatalogExercise[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [exerciseMode, setExerciseMode] = useState<"existing" | "new">("new");
   const [exerciseName, setExerciseName] = useState("");
   const [newExerciseName, setNewExerciseName] = useState("");
+  const [categoryMode, setCategoryMode] = useState<"existing" | "new">("existing");
+  const [categoryId, setCategoryId] = useState<number | "">("");
+  const [newCategory, setNewCategory] = useState("");
   const [sets, setSets] = useState<DraftSet[]>([defaultSet()]);
   const [dayWorkout, setDayWorkout] = useState<Workout | null>(null);
   const [dayStatus, setDayStatus] = useState<"loading" | "ready">("ready");
+  const [lastSet, setLastSet] = useState<DraftSet | null>(null);
+  const [lastSetKey, setLastSetKey] = useState("");
   const [saving, setSaving] = useState(false);
   const savingLock = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -136,18 +146,40 @@ export function AddExerciseForm({ people, onPeopleChange, onSaved }: Props) {
     ? Math.max(0, ...existingOnDay.sets.map((s) => s.set_number)) + 1
     : 1;
 
-  const loadExerciseNames = useCallback(async (forPersonId?: number | "") => {
-    const qs =
-      typeof forPersonId === "number" ? `?personId=${forPersonId}` : "";
-    const res = await fetch(`/api/exercises${qs}`);
-    if (!res.ok) return;
-    const data: unknown = await res.json().catch(() => null);
-    if (!Array.isArray(data)) return;
-    const names = data.filter((n): n is string => typeof n === "string");
-    setExerciseNames(names);
-    if (names.length > 0) {
-      setExerciseMode((mode) => (mode === "new" && !newExerciseName ? "existing" : mode));
-      setExerciseName((current) => current || names[0]);
+  const loadCatalog = useCallback(async () => {
+    const [exRes, catRes] = await Promise.all([
+      fetch("/api/exercises"),
+      fetch("/api/categories"),
+    ]);
+    if (exRes.ok) {
+      const data: unknown = await exRes.json().catch(() => null);
+      if (Array.isArray(data)) {
+        const rows = data.filter(
+          (row): row is CatalogExercise =>
+            !!row &&
+            typeof row === "object" &&
+            typeof (row as CatalogExercise).name === "string",
+        );
+        setCatalog(rows);
+        if (rows.length > 0) {
+          setExerciseMode((mode) =>
+            mode === "new" && !newExerciseName ? "existing" : mode,
+          );
+          setExerciseName((current) => current || rows[0].name);
+        }
+      }
+    }
+    if (catRes.ok) {
+      const data: unknown = await catRes.json().catch(() => null);
+      if (Array.isArray(data)) {
+        const rows = data.filter(
+          (row): row is Category =>
+            !!row && typeof row === "object" && typeof (row as Category).name === "string",
+        );
+        setCategories(rows);
+        setCategoryId((current) => current || rows[0]?.id || "");
+        if (rows.length === 0) setCategoryMode("new");
+      }
     }
   }, [newExerciseName]);
 
@@ -174,18 +206,64 @@ export function AddExerciseForm({ people, onPeopleChange, onSaved }: Props) {
   }, [personMode, personId, workoutDate]);
 
   useEffect(() => {
-    void loadExerciseNames(personMode === "existing" ? personId : "");
-  }, [loadExerciseNames, personMode, personId]);
+    void loadCatalog();
+  }, [loadCatalog]);
 
   useEffect(() => {
     void loadDay();
   }, [loadDay]);
 
-  // Seed defaults when person/date/exercise context changes (not on every day refresh).
+  const lastSetRequestKey =
+    personMode === "existing" && personId !== "" && resolvedExerciseName
+      ? `${personId}:${resolvedExerciseName.toLowerCase()}`
+      : "";
+
+  useEffect(() => {
+    if (!lastSetRequestKey) {
+      setLastSet(null);
+      setLastSetKey("");
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(
+          `/api/exercises/last-set?personId=${personId}&name=${encodeURIComponent(resolvedExerciseName)}`,
+        );
+        const data: unknown = res.ok ? await res.json().catch(() => null) : null;
+        if (cancelled) return;
+        if (
+          data &&
+          typeof data === "object" &&
+          typeof (data as { reps?: unknown }).reps === "number"
+        ) {
+          const row = data as { reps: number; weightKg: number | null };
+          setLastSet({
+            reps: String(row.reps),
+            weightKg: row.weightKg == null ? "" : String(row.weightKg),
+          });
+        } else {
+          setLastSet(null);
+        }
+        setLastSetKey(lastSetRequestKey);
+      } catch {
+        if (!cancelled) {
+          setLastSet(null);
+          setLastSetKey(lastSetRequestKey);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [lastSetRequestKey, personId, resolvedExerciseName]);
+
+  // Seed only after this person's last set for this exercise has arrived.
   const seedKey = `${personMode}:${personId}:${workoutDate}:${resolvedExerciseName.toLowerCase()}`;
   const lastSeedKey = useRef("");
   useEffect(() => {
     if (dayStatus !== "ready" || !resolvedExerciseName) return;
+    if (lastSetRequestKey && lastSetKey !== lastSetRequestKey) return;
     if (lastSeedKey.current === seedKey) return;
     lastSeedKey.current = seedKey;
     if (existingOnDay && existingOnDay.sets.length > 0) {
@@ -201,8 +279,20 @@ export function AddExerciseForm({ people, onPeopleChange, onSaved }: Props) {
       ]);
       return;
     }
+    if (lastSet) {
+      setSets([{ ...lastSet }]);
+      return;
+    }
     setSets([defaultSet()]);
-  }, [dayStatus, seedKey, resolvedExerciseName, existingOnDay]);
+  }, [
+    dayStatus,
+    lastSetKey,
+    lastSetRequestKey,
+    seedKey,
+    resolvedExerciseName,
+    existingOnDay,
+    lastSet,
+  ]);
 
   function updateSet(index: number, patch: Partial<DraftSet>) {
     setSets((prev) =>
@@ -226,6 +316,19 @@ export function AddExerciseForm({ people, onPeopleChange, onSaved }: Props) {
     setSaving(true);
 
     const name = resolvedExerciseName;
+    const known = catalog.find(
+      (ex) => ex.name.toLowerCase() === name.toLowerCase(),
+    );
+    const category =
+      exerciseMode === "new" && !known
+        ? resolvedCategoryName(categories, categoryMode, categoryId, newCategory)
+        : known?.category;
+    if (exerciseMode === "new" && !known && !category) {
+      setError("Wybierz lub dodaj kategorię");
+      savingLock.current = false;
+      setSaving(false);
+      return;
+    }
     const payloadSets = sets.map((s) => ({
       reps: Number(s.reps),
       weightKg: parseWeight(s.weightKg),
@@ -237,12 +340,14 @@ export function AddExerciseForm({ people, onPeopleChange, onSaved }: Props) {
             personId: Number(personId),
             workoutDate,
             exerciseName: name,
+            category,
             sets: payloadSets,
           }
         : {
             personName: newPersonName.trim(),
             workoutDate,
             exerciseName: name,
+            category,
             sets: payloadSets,
           };
 
@@ -283,9 +388,16 @@ export function AddExerciseForm({ people, onPeopleChange, onSaved }: Props) {
           : `Dodano serie ${start}–${end} · ${name}`,
       );
       // Keep drafting the next set from the last one just saved.
-      setSets([copyFromPrevious(sets[sets.length - 1])]);
+      const kept = copyFromPrevious(sets[sets.length - 1]);
+      setSets([kept]);
+      setLastSet(kept);
       lastSeedKey.current = seedKey;
-      await loadExerciseNames(personMode === "existing" ? personId : "");
+      if (exerciseMode === "new") {
+        setExerciseMode("existing");
+        setExerciseName(name);
+        setNewExerciseName("");
+      }
+      await loadCatalog();
       await loadDay();
       onSaved();
     } catch {
@@ -375,33 +487,44 @@ export function AddExerciseForm({ people, onPeopleChange, onSaved }: Props) {
           >
             {exerciseMode === "existing"
               ? "+ Nowe ćwiczenie"
-              : exerciseNames.length
+              : catalog.length
                 ? "Wybierz z listy"
                 : "+ Nowe ćwiczenie"}
           </button>
         </div>
-        {exerciseMode === "existing" && exerciseNames.length > 0 ? (
+        {exerciseMode === "existing" && catalog.length > 0 ? (
           <select
             className="field min-h-12 text-base"
             value={exerciseName}
             required
             onChange={(e) => setExerciseName(e.target.value)}
           >
-            {exerciseNames.map((name) => (
-              <option key={name} value={name}>
-                {name}
+            {catalog.map((ex) => (
+              <option key={ex.id} value={ex.name}>
+                {ex.category ? `${ex.name} · ${ex.category}` : ex.name}
               </option>
             ))}
           </select>
         ) : (
-          <input
-            className="field min-h-12 text-base"
-            placeholder="np. Przysiad"
-            required
-            maxLength={120}
-            value={newExerciseName}
-            onChange={(e) => setNewExerciseName(e.target.value)}
-          />
+          <div className="space-y-3">
+            <input
+              className="field min-h-12 text-base"
+              placeholder="np. Przysiad"
+              required
+              maxLength={120}
+              value={newExerciseName}
+              onChange={(e) => setNewExerciseName(e.target.value)}
+            />
+            <CategoryPicker
+              categories={categories}
+              mode={categoryMode}
+              categoryId={categoryId}
+              newName={newCategory}
+              onModeChange={setCategoryMode}
+              onCategoryIdChange={setCategoryId}
+              onNewNameChange={setNewCategory}
+            />
+          </div>
         )}
         {existingOnDay && (
           <p className="text-sm text-teal-deep">
@@ -424,7 +547,7 @@ export function AddExerciseForm({ people, onPeopleChange, onSaved }: Props) {
               Serie
             </h3>
             <p className="mt-1 text-sm text-steel">
-              Domyślnie 8 powtórzeń bez ciężaru; kolejne serie kopiują poprzednią.
+              Start z ostatniej serii tej osoby dla wybranego ćwiczenia; kolejne serie kopiują poprzednią.
             </p>
           </div>
           <span className="shrink-0 text-sm tabular-nums text-steel">

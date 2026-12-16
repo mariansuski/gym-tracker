@@ -119,7 +119,12 @@ export function WorkoutList({
                 <div className="space-y-4">
                   {detail.exercises.map((ex) => (
                     <div key={ex.id}>
-                      <p className="text-sm font-semibold text-ink">{ex.name}</p>
+                      <p className="text-sm font-semibold text-ink">
+                        {ex.name}
+                        {ex.category ? (
+                          <span className="ml-2 font-normal text-steel">· {ex.category}</span>
+                        ) : null}
+                      </p>
                       <ul className="mt-1 space-y-0.5 text-sm text-steel">
                         {ex.sets.map((s) => (
                           <li key={s.id} className="tabular-nums">

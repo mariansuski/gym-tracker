@@ -11,6 +11,7 @@ export type ExerciseSetInput = {
 
 export type ExerciseInput = {
   name: string;
+  category?: string;
   sets: ExerciseSetInput[];
 };
 
@@ -33,6 +34,7 @@ export type AppendExerciseInput = {
   personName?: string;
   workoutDate: string;
   exerciseName: string;
+  category?: string;
   sets: ExerciseSetInput[];
 };
 
@@ -54,6 +56,7 @@ export type ExerciseSet = {
 export type Exercise = {
   id: number;
   name: string;
+  category: string | null;
   position: number;
   sets: ExerciseSet[];
 };

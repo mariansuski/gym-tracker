@@ -26,6 +26,12 @@ export function validateWorkoutPayload(
     if (!name || name.length > 120) {
       return "Każde ćwiczenie potrzebuje nazwy (max 120 znaków)";
     }
+    if (
+      exercise.category != null &&
+      (typeof exercise.category !== "string" || exercise.category.trim().length > 80)
+    ) {
+      return "Kategoria może mieć maksymalnie 80 znaków";
+    }
     if (!Array.isArray(exercise.sets) || exercise.sets.length === 0) {
       return `Ćwiczenie „${name}” musi mieć serie`;
     }
@@ -350,6 +356,7 @@ export function validateAppendExercisePayload(body: {
   workoutDate?: string;
   exerciseName?: string;
   sets?: ExerciseInput["sets"];
+  category?: string;
 }): string | null {
   if (!body.workoutDate || !isValidDate(body.workoutDate)) {
     return "Podaj poprawną datę";
@@ -357,6 +364,12 @@ export function validateAppendExercisePayload(body: {
   const name = body.exerciseName?.trim() ?? "";
   if (!name || name.length > 120) {
     return "Podaj nazwę ćwiczenia (max 120 znaków)";
+  }
+  if (
+    body.category != null &&
+    (typeof body.category !== "string" || body.category.trim().length > 80)
+  ) {
+    return "Kategoria może mieć maksymalnie 80 znaków";
   }
   if (!Array.isArray(body.sets) || body.sets.length === 0) {
     return "Dodaj co najmniej jedną serię";

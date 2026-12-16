@@ -98,7 +98,7 @@ input[type="number"] {
 }
 
 .tab-btn {
-  @apply relative px-1 pb-2 text-sm font-semibold uppercase tracking-[0.14em] text-steel transition;
+  @apply relative px-1 pb-2 text-xs font-semibold uppercase tracking-[0.08em] text-steel transition sm:text-sm sm:tracking-[0.14em];
 }
 
 .tab-btn[data-active="true"] {

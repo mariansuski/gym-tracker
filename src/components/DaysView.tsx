@@ -34,8 +34,7 @@ export function DaysView({
   onCancelEdit,
 }: Props) {
   const [personFilter, setPersonFilter] = useState<number | "all">("all");
-  const [dateFrom, setDateFrom] = useState<string | "all">("all");
-  const [dateTo, setDateTo] = useState<string | "all">("all");
+  const [dateFilter, setDateFilter] = useState<string | "all">("all");
 
   const enteredDates = useMemo(() => {
     const set = new Set<string>();
@@ -51,20 +50,16 @@ export function DaysView({
   const filtered = useMemo(() => {
     return workouts.filter((w) => {
       if (personFilter !== "all" && w.person_id !== personFilter) return false;
-      const day = dateKey(w.workout_date);
-      if (dateFrom !== "all" && day < dateFrom) return false;
-      if (dateTo !== "all" && day > dateTo) return false;
+      if (dateFilter !== "all" && dateKey(w.workout_date) !== dateFilter) return false;
       return true;
     });
-  }, [workouts, personFilter, dateFrom, dateTo]);
+  }, [workouts, personFilter, dateFilter]);
 
-  const filtersActive =
-    personFilter !== "all" || dateFrom !== "all" || dateTo !== "all";
+  const filtersActive = personFilter !== "all" || dateFilter !== "all";
 
   function clearFilters() {
     setPersonFilter("all");
-    setDateFrom("all");
-    setDateTo("all");
+    setDateFilter("all");
   }
 
   return (
@@ -87,8 +82,7 @@ export function DaysView({
             Dni treningowe
           </h2>
           <p className="mt-1 text-sm text-steel">
-            Spis wszystkich zapisanych dni. Filtruj po osobie i datach, które już
-            masz w historii.
+            Spis wszystkich zapisanych dni. Filtruj po osobie i jednym dniu z historii.
           </p>
         </div>
 
@@ -114,54 +108,23 @@ export function DaysView({
             </select>
           </label>
 
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block space-y-1.5">
-              <span className="text-xs font-semibold uppercase tracking-[0.16em] text-steel">
-                Od dnia
-              </span>
-              <select
-                className="field min-h-12 text-base"
-                value={dateFrom}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setDateFrom(v);
-                  if (v !== "all" && dateTo !== "all" && v > dateTo) {
-                    setDateTo(v);
-                  }
-                }}
-              >
-                <option value="all">Od początku</option>
-                {enteredDates.map((d) => (
-                  <option key={`from-${d}`} value={d}>
-                    {formatDate(d)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block space-y-1.5">
-              <span className="text-xs font-semibold uppercase tracking-[0.16em] text-steel">
-                Do dnia
-              </span>
-              <select
-                className="field min-h-12 text-base"
-                value={dateTo}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setDateTo(v);
-                  if (v !== "all" && dateFrom !== "all" && v < dateFrom) {
-                    setDateFrom(v);
-                  }
-                }}
-              >
-                <option value="all">Do końca</option>
-                {enteredDates.map((d) => (
-                  <option key={`to-${d}`} value={d}>
-                    {formatDate(d)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+          <label className="block space-y-1.5">
+            <span className="text-xs font-semibold uppercase tracking-[0.16em] text-steel">
+              Dzień
+            </span>
+            <select
+              className="field min-h-12 text-base"
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+            >
+              <option value="all">Wszystkie dni</option>
+              {enteredDates.map((d) => (
+                <option key={d} value={d}>
+                  {formatDate(d)}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">

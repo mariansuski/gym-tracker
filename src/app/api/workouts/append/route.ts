@@ -1,5 +1,6 @@
 import { requireViewer, noStoreHeaders } from "@/lib/auth";
 import { catchRouteError, jsonError } from "@/lib/api-error";
+import { ensureCatalogExercise } from "@/lib/catalog";
 import { isUniqueViolation, sql } from "@/lib/db";
 import type { AppendExerciseInput, AppendExerciseResult } from "@/lib/types";
 import {
@@ -28,13 +29,22 @@ export async function POST(request: Request) {
   }
 
   try {
+    const catalog = await ensureCatalogExercise(
+      sql,
+      body.exerciseName,
+      body.category,
+    );
+    if (!catalog.ok) {
+      return jsonError(catalog.error);
+    }
+
     const person = await resolvePersonId(sql, body);
     if (!person.ok) {
       return jsonError(person.error, person.status);
     }
 
     const exercise = {
-      name: body.exerciseName.trim(),
+      name: catalog.exercise.name,
       sets: body.sets,
     };
 
