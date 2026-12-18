@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { reloadIfSignedOut } from "@/lib/session";
 import type { Workout, WorkoutListItem } from "@/lib/types";
 
 type Props = {
@@ -37,6 +38,7 @@ export function WorkoutList({
     setLoadingId(id);
     try {
       const res = await fetch(`/api/workouts/${id}`);
+      if (reloadIfSignedOut(res)) return;
       if (res.ok) {
         setDetail(await res.json());
       }
@@ -49,6 +51,7 @@ export function WorkoutList({
     setLoadingId(id);
     try {
       const res = await fetch(`/api/workouts/${id}`);
+      if (reloadIfSignedOut(res)) return;
       if (res.ok) {
         const workout: Workout = await res.json();
         onEdit(workout);
@@ -62,6 +65,7 @@ export function WorkoutList({
   async function remove(id: number) {
     if (!confirm("Usunąć ten dzień treningowy?")) return;
     const res = await fetch(`/api/workouts/${id}`, { method: "DELETE" });
+    if (reloadIfSignedOut(res)) return;
     if (res.ok || res.status === 204) {
       if (openId === id) {
         setOpenId(null);

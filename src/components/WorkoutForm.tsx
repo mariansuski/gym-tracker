@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { apiErrorMessage, todayIso } from "@/lib/format";
+import { reloadIfSignedOut } from "@/lib/session";
 import type { ExerciseInput, Person, Workout } from "@/lib/types";
 import { CategoryPicker, resolvedCategoryName } from "./CategoryPicker";
 
@@ -92,7 +93,8 @@ export function WorkoutForm({
     let cancelled = false;
     (async () => {
       const res = await fetch("/api/categories");
-      if (!res.ok || cancelled) return;
+      if (reloadIfSignedOut(res) || cancelled) return;
+      if (!res.ok) return;
       const data: unknown = await res.json().catch(() => null);
       if (!cancelled && Array.isArray(data)) setCategories(data as Category[]);
     })();
@@ -219,6 +221,7 @@ export function WorkoutForm({
           body: JSON.stringify(body),
         },
       );
+      if (reloadIfSignedOut(res)) return;
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(

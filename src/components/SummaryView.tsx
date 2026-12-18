@@ -11,6 +11,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { reloadIfSignedOut } from "@/lib/session";
 import type { Person, SummaryExercise } from "@/lib/types";
 
 type Props = {
@@ -87,7 +88,8 @@ export function SummaryView({ people }: Props) {
       setError(null);
       try {
         const res = await fetch(`/api/summary?personId=${personId}`);
-        const data = await res.json();
+        if (reloadIfSignedOut(res)) return;
+        const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           if (!cancelled) setError(data.error ?? "Błąd ładowania");
           return;

@@ -1,6 +1,6 @@
 // Offline app shell only. Pages and /api stay network-only: they are behind
 // Cursor sign-in and carry per-viewer data, so they must never be cached.
-const CACHE = "sila-shell-v1";
+const CACHE = "sila-shell-v2";
 const OFFLINE_URL = "/offline.html";
 const PRECACHE = [OFFLINE_URL, "/icons/icon-192.png", "/icons/apple-touch-icon.png"];
 
