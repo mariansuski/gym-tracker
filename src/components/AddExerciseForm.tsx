@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { apiErrorMessage, todayIso } from "@/lib/format";
+import { reloadIfSignedOut } from "@/lib/session";
 import type { Person, Workout } from "@/lib/types";
 import { CategoryPicker, resolvedCategoryName } from "./CategoryPicker";
 
@@ -165,6 +166,7 @@ export function AddExerciseForm({ people, onPeopleChange, onSaved }: Props) {
       fetch("/api/exercises"),
       fetch("/api/categories"),
     ]);
+    if (reloadIfSignedOut(exRes) || reloadIfSignedOut(catRes)) return;
     if (exRes.ok) {
       const data: unknown = await exRes.json().catch(() => null);
       if (Array.isArray(data)) {
@@ -202,6 +204,7 @@ export function AddExerciseForm({ people, onPeopleChange, onSaved }: Props) {
       const res = await fetch(
         `/api/workouts/day?personId=${personId}&date=${encodeURIComponent(workoutDate)}`,
       );
+      if (reloadIfSignedOut(res)) return;
       if (!res.ok) {
         setDayWorkout(null);
         return;
@@ -255,6 +258,7 @@ export function AddExerciseForm({ people, onPeopleChange, onSaved }: Props) {
         const res = await fetch(
           `/api/exercises/last-set?personId=${personId}&name=${encodeURIComponent(resolvedExerciseName)}`,
         );
+        if (reloadIfSignedOut(res)) return;
         const data: unknown = res.ok ? await res.json().catch(() => null) : null;
         if (cancelled) return;
         if (
@@ -385,6 +389,7 @@ export function AddExerciseForm({ people, onPeopleChange, onSaved }: Props) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
+      if (reloadIfSignedOut(res)) return;
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(apiErrorMessage(data, "Nie udało się dodać ćwiczenia"));

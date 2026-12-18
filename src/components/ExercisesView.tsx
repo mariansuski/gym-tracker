@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { apiErrorMessage } from "@/lib/format";
+import { reloadIfSignedOut } from "@/lib/session";
 import { CategoryPicker, resolvedCategoryName } from "./CategoryPicker";
 
 type CatalogExercise = { id: number; name: string; category: string };
@@ -34,6 +35,7 @@ export function ExercisesView({ onChanged }: { onChanged: () => void }) {
         fetch("/api/exercises"),
         fetch("/api/categories"),
       ]);
+      if (reloadIfSignedOut(exRes) || reloadIfSignedOut(catRes)) return;
       if (exRes.ok) {
         const data: unknown = await exRes.json().catch(() => null);
         if (Array.isArray(data)) setExercises(data as CatalogExercise[]);
@@ -104,6 +106,7 @@ export function ExercisesView({ onChanged }: { onChanged: () => void }) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ name: editName.trim(), category }),
       });
+      if (reloadIfSignedOut(res)) return;
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(apiErrorMessage(data, "Nie udało się zapisać zmian"));
@@ -146,6 +149,7 @@ export function ExercisesView({ onChanged }: { onChanged: () => void }) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ name: name.trim(), category }),
       });
+      if (reloadIfSignedOut(res)) return;
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(apiErrorMessage(data, "Nie udało się dodać ćwiczenia"));
