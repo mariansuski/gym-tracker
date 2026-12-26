@@ -1,9 +1,48 @@
-import { requireIdentity } from "../../cursor/identity";
-
-export async function requireViewer(request: Request) {
-  return requireIdentity(request);
-}
+import {
+  bearerToken,
+  getUserBySessionToken,
+  readCookie,
+  SESSION_COOKIE,
+  type AppUser,
+} from "@/lib/session-store";
 
 export const noStoreHeaders = {
   "cache-control": "private, no-store",
 };
+
+export type Viewer = {
+  id: number;
+  email: string;
+  name: string;
+  provider: string;
+};
+
+function toViewer(user: AppUser): Viewer {
+  return {
+    id: user.id,
+    email: user.email ?? "",
+    name: user.name ?? "",
+    provider: user.provider,
+  };
+}
+
+export async function getViewer(request: Request): Promise<Viewer | null> {
+  const token =
+    bearerToken(request) ?? readCookie(request, SESSION_COOKIE) ?? "";
+  if (token === "") return null;
+  const user = await getUserBySessionToken(token);
+  return user ? toViewer(user) : null;
+}
+
+export async function requireViewer(
+  request: Request,
+): Promise<Viewer | Response> {
+  const viewer = await getViewer(request);
+  if (!viewer) {
+    return Response.json(
+      { error: "unauthorized" },
+      { status: 401, headers: noStoreHeaders },
+    );
+  }
+  return viewer;
+}

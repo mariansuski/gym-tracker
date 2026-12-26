@@ -50,9 +50,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="pl">
+    <html lang="pl" suppressHydrationWarning>
       <head>
-        {/* use-credentials: the private Cursor gate needs the session cookie on the manifest fetch. */}
         <link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" />
       </head>
       <body className={`${display.variable} ${body.variable} atmosphere antialiased`}>

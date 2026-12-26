@@ -10,7 +10,20 @@ import { SummaryView } from "./SummaryView";
 
 type Tab = "cwiczenie" | "cwiczenia" | "trening" | "podsumowanie";
 
-export function AppShell() {
+type Viewer = {
+  id: number;
+  email: string;
+  name: string;
+  provider: string;
+};
+
+export function AppShell({
+  user,
+  onSignedOut,
+}: {
+  user: Viewer;
+  onSignedOut: () => void;
+}) {
   const [tab, setTab] = useState<Tab>("cwiczenie");
   const [people, setPeople] = useState<Person[]>([]);
   const [workouts, setWorkouts] = useState<WorkoutListItem[]>([]);
@@ -60,6 +73,23 @@ export function AppShell() {
         <p className="mt-4 max-w-md text-base text-steel sm:text-lg">
           Loguj treningi, serie i kilogramy — śledź, jak rośnie siła w czasie.
         </p>
+        <div className="mt-4 flex flex-wrap items-center gap-3 text-sm text-steel">
+          <span>
+            {user.name || user.email || "Zalogowano"}
+          </span>
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => {
+              void fetch("/api/auth/logout", {
+                method: "POST",
+                credentials: "include",
+              }).finally(onSignedOut);
+            }}
+          >
+            Wyloguj
+          </button>
+        </div>
       </header>
 
       <nav

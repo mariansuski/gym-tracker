@@ -42,3 +42,7 @@ next-env.d.ts
 
 # Next.js agent helper noise
 /AGENTS.md
+
+# Capacitor / Xcode local state (ios/.gitignore also covers generated files)
+.pglite/
+
