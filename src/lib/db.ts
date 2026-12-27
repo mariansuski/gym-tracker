@@ -109,6 +109,52 @@ export async function sql<T = Record<string, unknown>>(
   return (await (await g.__gymTrackerPglite).query<T>(text, params)).rows;
 }
 
+export async function transaction<T>(
+  fn: (db: typeof sql) => Promise<T>,
+): Promise<T> {
+  if (databaseUrl !== "") {
+    const active = await getPool();
+    const client = await active.connect();
+    let releaseError: Error | undefined;
+    try {
+      await client.query("begin");
+      try {
+        const result = await fn(async <R = Record<string, unknown>>(
+          text: string,
+          params: unknown[] = [],
+        ) => (await client.query(text, params)).rows as R[]);
+        await client.query("commit");
+        return result;
+      } catch (error) {
+        try {
+          await client.query("rollback");
+        } catch (rollbackError) {
+          releaseError =
+            rollbackError instanceof Error
+              ? rollbackError
+              : new Error("Database rollback failed");
+        }
+        throw error;
+      }
+    } finally {
+      client.release(releaseError);
+    }
+  }
+
+  const g = globalThis as GlobalDb;
+  g.__gymTrackerPglite ??= startLocal().catch((error: unknown) => {
+    g.__gymTrackerPglite = undefined;
+    throw error;
+  });
+  const db = await g.__gymTrackerPglite;
+  return db.transaction(async (tx) =>
+    fn(async <R = Record<string, unknown>>(
+      text: string,
+      params: unknown[] = [],
+    ) => (await tx.query<R>(text, params)).rows),
+  );
+}
+
 export function isUniqueViolation(error: unknown): boolean {
   return (
     typeof error === "object" &&

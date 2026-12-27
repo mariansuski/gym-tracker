@@ -8,11 +8,13 @@ export type CatalogExercise = {
   id: number;
   name: string;
   category: string;
+  shared: boolean;
 };
 
 export type Category = {
   id: number;
   name: string;
+  shared: boolean;
 };
 
 type Sql = typeof sql;
@@ -32,20 +34,30 @@ export function normalizeCategoryName(value: unknown): string | null {
   return cleanName(value, MAX_CATEGORY_NAME);
 }
 
-export async function listCategories(db: Sql = sql): Promise<Category[]> {
+export async function listCategories(
+  db: Sql = sql,
+  userId: number,
+): Promise<Category[]> {
   return db<Category>(
-    `select id, name from exercise_categories order by lower(name) asc`,
+    `select id, name, (owner_user_id is null) as shared
+     from exercise_categories
+     where owner_user_id is null or owner_user_id = $1
+     order by lower(name) asc`,
+    [userId],
   );
 }
 
 export async function listCatalog(
   db: Sql = sql,
+  userId: number,
   filters: { q?: string; category?: string } = {},
 ): Promise<CatalogExercise[]> {
   const q = filters.q?.trim() ?? "";
   const category = filters.category?.trim() ?? "";
-  const params: unknown[] = [];
-  const where: string[] = [];
+  const params: unknown[] = [userId];
+  const where: string[] = [
+    "(c.owner_user_id is null or c.owner_user_id = $1)",
+  ];
 
   if (q) {
     params.push(`%${q.toLowerCase()}%`);
@@ -57,27 +69,42 @@ export async function listCatalog(
   }
 
   return db<CatalogExercise>(
-    `select c.id, c.name, cat.name as category
+    `select c.id, c.name, cat.name as category, (c.owner_user_id is null) as shared
      from exercise_catalog c
      join exercise_categories cat on cat.id = c.category_id
-     ${where.length ? `where ${where.join(" and ")}` : ""}
+     where ${where.join(" and ")}
      order by lower(c.name) asc
      limit 1000`,
     params,
   );
 }
 
-async function findCategoryId(db: Sql, name: string): Promise<number | null> {
-  const rows = await db<{ id: number }>(
-    `select id from exercise_categories where lower(name) = lower($1) limit 1`,
-    [name],
-  );
-  return rows[0]?.id ?? null;
+async function findCategory(
+  db: Sql,
+  name: string,
+  ownerUserId: number | null,
+): Promise<{ id: number; name: string } | null> {
+  const rows =
+    ownerUserId == null
+      ? await db<{ id: number; name: string }>(
+          `select id, name from exercise_categories
+           where owner_user_id is null and lower(name) = lower($1)
+           limit 1`,
+          [name],
+        )
+      : await db<{ id: number; name: string }>(
+          `select id, name from exercise_categories
+           where owner_user_id = $1 and lower(name) = lower($2)
+           limit 1`,
+          [ownerUserId, name],
+        );
+  return rows[0] ?? null;
 }
 
 export async function ensureCategory(
   db: Sql,
   rawName: string,
+  ownerUserId: number | null,
 ): Promise<{ ok: true; id: number; name: string } | { ok: false; error: string }> {
   const name = normalizeCategoryName(rawName);
   if (!name) {
@@ -87,57 +114,80 @@ export async function ensureCategory(
     };
   }
 
-  const existing = await findCategoryId(db, name);
-  if (existing != null) {
-    const rows = await db<{ name: string }>(
-      `select name from exercise_categories where id = $1`,
-      [existing],
-    );
-    return { ok: true, id: existing, name: rows[0]?.name ?? name };
+  if (ownerUserId != null) {
+    const shared = await findCategory(db, name, null);
+    if (shared) return { ok: true, id: shared.id, name: shared.name };
   }
+
+  const existing = await findCategory(db, name, ownerUserId);
+  if (existing) return { ok: true, id: existing.id, name: existing.name };
 
   try {
     const created = await db<{ id: number; name: string }>(
-      `insert into exercise_categories (name) values ($1) returning id, name`,
-      [name],
+      `insert into exercise_categories (name, owner_user_id)
+       values ($1, $2)
+       returning id, name`,
+      [name, ownerUserId],
     );
     return { ok: true, id: created[0].id, name: created[0].name };
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
-    const raced = await findCategoryId(db, name);
-    if (raced == null) throw error;
-    const rows = await db<{ name: string }>(
-      `select name from exercise_categories where id = $1`,
-      [raced],
-    );
-    return { ok: true, id: raced, name: rows[0]?.name ?? name };
+    const raced = await findCategory(db, name, ownerUserId);
+    if (!raced) throw error;
+    return { ok: true, id: raced.id, name: raced.name };
   }
 }
 
-async function findCatalog(
+async function findVisibleCatalog(
   db: Sql,
+  userId: number,
   name: string,
 ): Promise<CatalogExercise | null> {
   const rows = await db<CatalogExercise>(
-    `select c.id, c.name, cat.name as category
+    `select c.id, c.name, cat.name as category, (c.owner_user_id is null) as shared
      from exercise_catalog c
      join exercise_categories cat on cat.id = c.category_id
      where lower(c.name) = lower($1)
+       and (c.owner_user_id is null or c.owner_user_id = $2)
+     order by c.owner_user_id nulls first
      limit 1`,
-    [name],
+    [name, userId],
   );
   return rows[0] ?? null;
 }
 
-/**
- * Ensure a catalog row exists. A new exercise needs a category.
- * An existing exercise keeps its category unless a category is supplied,
- * in which case the catalog category is updated.
- */
+async function findOwnedCatalog(
+  db: Sql,
+  name: string,
+  ownerUserId: number | null,
+): Promise<CatalogExercise | null> {
+  const rows =
+    ownerUserId == null
+      ? await db<CatalogExercise>(
+          `select c.id, c.name, cat.name as category, true as shared
+           from exercise_catalog c
+           join exercise_categories cat on cat.id = c.category_id
+           where c.owner_user_id is null and lower(c.name) = lower($1)
+           limit 1`,
+          [name],
+        )
+      : await db<CatalogExercise>(
+          `select c.id, c.name, cat.name as category, false as shared
+           from exercise_catalog c
+           join exercise_categories cat on cat.id = c.category_id
+           where c.owner_user_id = $1 and lower(c.name) = lower($2)
+           limit 1`,
+          [ownerUserId, name],
+        );
+  return rows[0] ?? null;
+}
+
 export async function ensureCatalogExercise(
   db: Sql,
+  userId: number,
   rawName: string,
   rawCategory?: string | null,
+  shared = false,
 ): Promise<
   | { ok: true; exercise: CatalogExercise }
   | { ok: false; error: string }
@@ -150,38 +200,52 @@ export async function ensureCatalogExercise(
     };
   }
 
+  const ownerUserId = shared ? null : userId;
   const categoryInput =
     typeof rawCategory === "string" ? rawCategory.trim() : "";
-  const existing = await findCatalog(db, name);
+  const existing = shared
+    ? await findOwnedCatalog(db, name, null)
+    : await findVisibleCatalog(db, userId, name);
 
   if (existing) {
-    if (!categoryInput || categoryInput.toLowerCase() === existing.category.toLowerCase()) {
+    if (
+      !categoryInput ||
+      categoryInput.toLowerCase() === existing.category.toLowerCase()
+    ) {
       return { ok: true, exercise: existing };
     }
-    const category = await ensureCategory(db, categoryInput);
+    if (existing.shared && !shared) {
+      return { ok: true, exercise: existing };
+    }
+    const category = await ensureCategory(db, categoryInput, ownerUserId);
     if (!category.ok) return category;
-    await db(
-      `update exercise_catalog set category_id = $2 where id = $1`,
-      [existing.id, category.id],
-    );
+    await db(`update exercise_catalog set category_id = $2 where id = $1`, [
+      existing.id,
+      category.id,
+    ]);
     return {
       ok: true,
-      exercise: { id: existing.id, name: existing.name, category: category.name },
+      exercise: {
+        id: existing.id,
+        name: existing.name,
+        category: category.name,
+        shared: existing.shared,
+      },
     };
   }
 
   if (!categoryInput) {
     return { ok: false, error: `Wybierz lub dodaj kategorię dla „${name}”` };
   }
-  const category = await ensureCategory(db, categoryInput);
+  const category = await ensureCategory(db, categoryInput, ownerUserId);
   if (!category.ok) return category;
 
   try {
     const created = await db<{ id: number; name: string }>(
-      `insert into exercise_catalog (name, category_id)
-       values ($1, $2)
+      `insert into exercise_catalog (name, category_id, owner_user_id)
+       values ($1, $2, $3)
        returning id, name`,
-      [name, category.id],
+      [name, category.id, ownerUserId],
     );
     return {
       ok: true,
@@ -189,24 +253,23 @@ export async function ensureCatalogExercise(
         id: created[0].id,
         name: created[0].name,
         category: category.name,
+        shared,
       },
     };
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
-    const raced = await findCatalog(db, name);
+    const raced = shared
+      ? await findOwnedCatalog(db, name, null)
+      : await findVisibleCatalog(db, userId, name);
     if (!raced) throw error;
     return { ok: true, exercise: raced };
   }
 }
 
-/**
- * Rename a catalog exercise and/or move it to another category.
- * Logged sets keep their history: every workout row with the old name
- * (any casing) is renamed to the new name. Refuses a name already used
- * by a different catalog exercise.
- */
 export async function updateCatalogExercise(
   db: Sql,
+  userId: number,
+  isAdmin: boolean,
   id: number,
   rawName: string,
   rawCategory: string,
@@ -214,11 +277,24 @@ export async function updateCatalogExercise(
   | { ok: true; exercise: CatalogExercise }
   | { ok: false; error: string; status: number }
 > {
-  const current = await db<{ id: number; name: string }>(
-    `select id, name from exercise_catalog where id = $1`,
-    [id],
-  );
+  const current = await db<{
+    id: number;
+    name: string;
+    owner_user_id: number | null;
+  }>(`select id, name, owner_user_id from exercise_catalog where id = $1`, [id]);
   if (!current[0]) {
+    return { ok: false, error: "Nie znaleziono ćwiczenia", status: 404 };
+  }
+
+  const owner = current[0].owner_user_id;
+  if (owner == null && !isAdmin) {
+    return {
+      ok: false,
+      error: "Tylko administrator może edytować wspólne ćwiczenia",
+      status: 403,
+    };
+  }
+  if (owner != null && owner !== userId) {
     return { ok: false, error: "Nie znaleziono ćwiczenia", status: 404 };
   }
 
@@ -239,13 +315,8 @@ export async function updateCatalogExercise(
     };
   }
 
-  const clash = await db<{ id: number }>(
-    `select id from exercise_catalog
-     where lower(name) = lower($1) and id <> $2
-     limit 1`,
-    [name, id],
-  );
-  if (clash[0]) {
+  const clash = await findOwnedCatalog(db, name, owner);
+  if (clash && clash.id !== id) {
     return {
       ok: false,
       error: `Ćwiczenie „${name}” już jest na liście`,
@@ -253,15 +324,30 @@ export async function updateCatalogExercise(
     };
   }
 
-  const category = await ensureCategory(db, categoryName);
+  const category = await ensureCategory(db, categoryName, owner);
   if (!category.ok) {
     return { ok: false, error: category.error, status: 400 };
   }
 
-  const oldName = current[0].name;
   try {
     await db(
-      `update exercise_catalog set name = $2, category_id = $3 where id = $1`,
+      `with updated as (
+         update exercise_catalog
+         set name = $2, category_id = $3
+         where id = $1
+         returning id, name, owner_user_id
+       ), history as (
+         update exercises e
+         set name = updated.name
+         from updated, workouts w, people p
+         where e.catalog_id = updated.id
+           and e.workout_id = w.id
+           and w.person_id = p.id
+           and (updated.owner_user_id is null or p.owner_user_id = updated.owner_user_id)
+           and e.name is distinct from updated.name
+         returning e.id
+       )
+       select id from updated`,
       [id, name, category.id],
     );
   } catch (error) {
@@ -273,25 +359,25 @@ export async function updateCatalogExercise(
     };
   }
 
-  if (oldName.toLowerCase() !== name.toLowerCase() || oldName !== name) {
-    await db(
-      `update exercises set name = $2 where lower(name) = lower($1)`,
-      [oldName, name],
-    );
-  }
-
   return {
     ok: true,
-    exercise: { id, name, category: category.name },
+    exercise: { id, name, category: category.name, shared: owner == null },
   };
 }
 
 export async function ensureCatalogEntries(
   db: Sql,
+  userId: number,
   exercises: { name: string; category?: string | null }[],
 ): Promise<string | null> {
   for (const exercise of exercises) {
-    const result = await ensureCatalogExercise(db, exercise.name, exercise.category);
+    const result = await ensureCatalogExercise(
+      db,
+      userId,
+      exercise.name,
+      exercise.category,
+      false,
+    );
     if (!result.ok) return result.error;
   }
   return null;
@@ -299,6 +385,7 @@ export async function ensureCatalogEntries(
 
 export async function lastSetForPerson(
   db: Sql,
+  userId: number,
   personId: number,
   exerciseName: string,
 ): Promise<{ reps: number; weightKg: number | null } | null> {
@@ -310,10 +397,13 @@ export async function lastSetForPerson(
      from exercise_sets s
      join exercises e on e.id = s.exercise_id
      join workouts w on w.id = e.workout_id
-     where w.person_id = $1 and lower(e.name) = lower($2)
+     join people p on p.id = w.person_id
+     where p.owner_user_id = $1
+       and w.person_id = $2
+       and lower(e.name) = lower($3)
      order by w.workout_date desc, w.id desc, s.set_number desc, s.id desc
      limit 1`,
-    [personId, name],
+    [userId, personId, name],
   );
   const row = rows[0];
   if (!row) return null;
@@ -324,4 +414,13 @@ export async function lastSetForPerson(
         ? null
         : Number(row.weight_kg),
   };
+}
+
+export async function categoryNameForExercise(
+  db: Sql,
+  userId: number,
+  exerciseName: string,
+): Promise<string | null> {
+  const found = await findVisibleCatalog(db, userId, exerciseName);
+  return found?.category ?? null;
 }

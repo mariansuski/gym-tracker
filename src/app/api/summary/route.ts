@@ -27,9 +27,10 @@ export async function GET(request: Request) {
        from exercise_sets s
        join exercises e on e.id = s.exercise_id
        join workouts w on w.id = e.workout_id
-       where w.person_id = $1
+       join people p on p.id = w.person_id
+       where w.person_id = $1 and p.owner_user_id = $2
        order by lower(e.name), w.workout_date asc, s.set_number asc`,
-      [Number(personId)],
+      [Number(personId), identity.id],
     );
 
     const byName = new Map<string, SummaryPoint[]>();

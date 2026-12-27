@@ -42,8 +42,8 @@ export async function GET(request: Request, { params }: Params) {
               w.notes, w.created_at::text
        from workouts w
        join people p on p.id = w.person_id
-       where w.id = $1`,
-      [Number(id)],
+       where w.id = $1 and p.owner_user_id = $2`,
+      [Number(id), identity.id],
     );
     if (!workouts[0]) {
       return jsonError("Nie znaleziono", 404);
@@ -55,13 +55,22 @@ export async function GET(request: Request, { params }: Params) {
       category: string | null;
       position: number;
     }>(
-      `select e.id, e.name, cat.name as category, e.position
+      `select e.id, e.name,
+              (
+                select cat.name
+                from exercise_catalog c
+                join exercise_categories cat on cat.id = c.category_id
+                where (c.id = e.catalog_id
+                         or (e.catalog_id is null and lower(c.name) = lower(e.name)))
+                  and (c.owner_user_id is null or c.owner_user_id = $2)
+                order by c.owner_user_id nulls first
+                limit 1
+              ) as category,
+              e.position
        from exercises e
-       left join exercise_catalog c on lower(c.name) = lower(e.name)
-       left join exercise_categories cat on cat.id = c.category_id
        where e.workout_id = $1
        order by e.position asc, e.id asc`,
-      [Number(id)],
+      [Number(id), identity.id],
     );
 
     const sets =
@@ -128,19 +137,22 @@ export async function PUT(request: Request, { params }: Params) {
 
   try {
     const existing = await sql<{ id: number }>(
-      "select id from workouts where id = $1",
-      [workoutId],
+      `select w.id
+       from workouts w
+       join people p on p.id = w.person_id
+       where w.id = $1 and p.owner_user_id = $2`,
+      [workoutId, identity.id],
     );
     if (!existing[0]) {
       return jsonError("Nie znaleziono", 404);
     }
 
-    const catalogError = await ensureCatalogEntries(sql, body.exercises);
+    const catalogError = await ensureCatalogEntries(sql, identity.id, body.exercises);
     if (catalogError) {
       return jsonError(catalogError);
     }
 
-    const person = await resolvePersonId(sql, body);
+    const person = await resolvePersonId(sql, identity.id, body);
     if (!person.ok) {
       return jsonError(person.error, person.status);
     }
@@ -200,8 +212,11 @@ export async function DELETE(request: Request, { params }: Params) {
 
   try {
     const deleted = await sql<{ id: number }>(
-      "delete from workouts where id = $1 returning id",
-      [Number(id)],
+      `delete from workouts w
+       using people p
+       where w.id = $1 and w.person_id = p.id and p.owner_user_id = $2
+       returning w.id`,
+      [Number(id), identity.id],
     );
     if (!deleted[0]) {
       return jsonError("Nie znaleziono", 404);

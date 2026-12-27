@@ -6,11 +6,11 @@ import { sql } from "@/lib/db";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const identity = await requireViewer(request);
-  if (identity instanceof Response) return identity;
+  const viewer = await requireViewer(request);
+  if (viewer instanceof Response) return viewer;
 
   try {
-    const categories = await listCategories(sql);
+    const categories = await listCategories(sql, viewer.id);
     return Response.json(categories, { headers: noStoreHeaders });
   } catch (error) {
     return catchRouteError(error);
@@ -18,21 +18,30 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const identity = await requireViewer(request);
-  if (identity instanceof Response) return identity;
+  const viewer = await requireViewer(request);
+  if (viewer instanceof Response) return viewer;
 
-  let body: { name?: string };
+  let body: { name?: string; shared?: boolean };
   try {
     body = await request.json();
   } catch {
     return jsonError("Nieprawidłowe dane");
   }
 
+  const shared = body.shared === true;
+  if (shared && !viewer.isAdmin) {
+    return jsonError("Tylko administrator może dodać wspólną kategorię", 403);
+  }
+
   try {
-    const result = await ensureCategory(sql, body.name ?? "");
+    const result = await ensureCategory(
+      sql,
+      body.name ?? "",
+      shared ? null : viewer.id,
+    );
     if (!result.ok) return jsonError(result.error);
     return Response.json(
-      { id: result.id, name: result.name },
+      { id: result.id, name: result.name, shared },
       { status: 201, headers: noStoreHeaders },
     );
   } catch (error) {

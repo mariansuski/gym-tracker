@@ -21,7 +21,7 @@ export async function GET(request: Request) {
       return jsonError("Podaj nazwę ćwiczenia");
     }
 
-    const last = await lastSetForPerson(sql, Number(personId), name);
+    const last = await lastSetForPerson(sql, identity.id, Number(personId), name);
     return Response.json(last, { headers: noStoreHeaders });
   } catch (error) {
     return catchRouteError(error);

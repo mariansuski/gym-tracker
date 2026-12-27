@@ -72,6 +72,7 @@ export async function resolvePersonId(
     text: string,
     params?: unknown[],
   ) => Promise<T[]>,
+  userId: number,
   body: Pick<WorkoutCreateInput, "personId" | "personName">,
 ): Promise<ResolvedPerson> {
   let personId = body.personId;
@@ -79,8 +80,8 @@ export async function resolvePersonId(
 
   if (personId != null) {
     const found = await sql<{ id: number }>(
-      "select id from people where id = $1",
-      [personId],
+      "select id from people where id = $1 and owner_user_id = $2",
+      [personId, userId],
     );
     if (!found[0]) {
       return { ok: false, error: "Nie znaleziono osoby", status: 400 };
@@ -96,16 +97,16 @@ export async function resolvePersonId(
   }
 
   const existing = await sql<{ id: number }>(
-    "select id from people where lower(name) = lower($1) limit 1",
-    [personName],
+    "select id from people where owner_user_id = $1 and lower(name) = lower($2) limit 1",
+    [userId, personName],
   );
   if (existing[0]) {
     return { ok: true, personId: existing[0].id };
   }
 
   const created = await sql<{ id: number }>(
-    "insert into people (name) values ($1) returning id",
-    [personName],
+    "insert into people (name, owner_user_id) values ($1, $2) returning id",
+    [personName, userId],
   );
   return { ok: true, personId: created[0].id };
 }
