@@ -329,10 +329,25 @@ export async function updateCatalogExercise(
     return { ok: false, error: category.error, status: 400 };
   }
 
-  const oldName = current[0].name;
   try {
     await db(
-      `update exercise_catalog set name = $2, category_id = $3 where id = $1`,
+      `with updated as (
+         update exercise_catalog
+         set name = $2, category_id = $3
+         where id = $1
+         returning id, name, owner_user_id
+       ), history as (
+         update exercises e
+         set name = updated.name
+         from updated, workouts w, people p
+         where e.catalog_id = updated.id
+           and e.workout_id = w.id
+           and w.person_id = p.id
+           and (updated.owner_user_id is null or p.owner_user_id = updated.owner_user_id)
+           and e.name is distinct from updated.name
+         returning e.id
+       )
+       select id from updated`,
       [id, name, category.id],
     );
   } catch (error) {
@@ -342,26 +357,6 @@ export async function updateCatalogExercise(
       error: `Ćwiczenie „${name}” już jest na liście`,
       status: 409,
     };
-  }
-
-  if (oldName.toLowerCase() !== name.toLowerCase() || oldName !== name) {
-    if (owner == null) {
-      await db(`update exercises set name = $2 where lower(name) = lower($1)`, [
-        oldName,
-        name,
-      ]);
-    } else {
-      await db(
-        `update exercises e
-         set name = $2
-         from workouts w
-         join people p on p.id = w.person_id
-         where e.workout_id = w.id
-           and p.owner_user_id = $3
-           and lower(e.name) = lower($1)`,
-        [oldName, name, owner],
-      );
-    }
   }
 
   return {

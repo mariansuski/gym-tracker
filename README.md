@@ -15,12 +15,18 @@ Aplikacja do logowania treningów siłowych i śledzenia postępów w czasie.
 
 ```bash
 npm install
-env -u DATABASE_URL npm run dev
+env -u DATABASE_URL -u DATABASE_URL_UNPOOLED ALLOW_DEV_LOGIN=1 npm run dev
 ```
 
 Otwórz [http://127.0.0.1:3000](http://127.0.0.1:3000).
 
-Bez sekretów Google i Apple aplikacja pokazuje ekran logowania i zwraca czytelny błąd konfiguracji. Lokalnie, poza publikacją, można zalogować się kontem testowym na ekranie logowania. Na opublikowanej aplikacji tego logowania nie ma.
+Bez sekretów Google i Apple aplikacja pokazuje ekran logowania i zwraca czytelny błąd konfiguracji. Lokalnie można włączyć logowanie kontem testowym przez `ALLOW_DEV_LOGIN=1`. Domyślnie jest wyłączone. Nie działa w trybie produkcyjnym ani na opublikowanej aplikacji.
+
+Testy automatyczne (izolowana baza w pamięci):
+
+```bash
+npm test
+```
 
 Konta użytkowników są w tej aplikacji (`app_users`). Google i Apple służą tylko do potwierdzenia tożsamości.
 
@@ -28,11 +34,14 @@ Konta użytkowników są w tej aplikacji (`app_users`). Google i Apple służą 
 
 Konta są w tabelach `app_users` i `app_sessions`. Google i Apple tylko potwierdzają logowanie. Każdy użytkownik widzi wyłącznie swoje osoby i treningi. Wspólne ćwiczenia i kategorie dodaje administrator; użytkownik może też dodać prywatne ćwiczenie.
 
-Administrator: ustaw `ADMIN_EMAIL` na adres e-mail konta Google lub Apple właściciela. Jeśli `ADMIN_EMAIL` nie jest ustawione, administratorem zostaje pierwsze konto, które się zaloguje. Przy pierwszym logowaniu administratora istniejące osoby i treningi bez właściciela są przypisywane do tego konta. Istniejące ćwiczenia i kategorie zostają wspólne.
+Administrator: ustaw `ADMIN_EMAIL` przed udostępnieniem aplikacji na adres e-mail konta Google lub Apple właściciela. Administratorem zostaje konto z tym zweryfikowanym adresem. Zmiana lub usunięcie `ADMIN_EMAIL` odbiera uprawnienia poprzedniemu administratorowi. W produkcji brak `ADMIN_EMAIL` oznacza, że nikt nie ma uprawnień administratora. Tylko w lokalnym trybie z `ALLOW_DEV_LOGIN=1`, gdy `ADMIN_EMAIL` nie jest ustawione, administratorem zostaje pierwsze konto.
+
+Przy pierwszym logowaniu administratora istniejące osoby i treningi bez właściciela są jednorazowo przypisywane do tego konta. Istniejące ćwiczenia i kategorie zostają wspólne. Zmiana nazwy ćwiczenia w katalogu aktualizuje tylko wpisy treningów powiązane z tym ćwiczeniem.
 
 Wymagane zmienne środowiskowe (wartości ustawia właściciel; aplikacja ich nie wymyśla):
 
 - `AUTH_PUBLIC_ORIGIN` — publiczny adres aplikacji, np. `https://silka.apps.grok.bot`
+- `ADMIN_EMAIL` — zweryfikowany adres e-mail właściciela aplikacji
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` — klient OAuth typu Web
 - `GOOGLE_IOS_CLIENT_ID` — klient OAuth typu iOS
 - `APPLE_SERVICES_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` — Sign in with Apple w przeglądarce

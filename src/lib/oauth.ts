@@ -18,8 +18,13 @@ const appleJwks = createRemoteJWKSet(
 export type VerifiedIdentity = {
   subject: string;
   email: string | null;
+  emailVerified: boolean;
   name: string | null;
 };
+
+function isVerifiedEmail(value: unknown): boolean {
+  return value === true || value === "true";
+}
 
 function asString(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
@@ -35,19 +40,21 @@ export async function verifyGoogleIdToken(
   const { payload } = await jwtVerify(idToken, googleJwks, {
     issuer: ["https://accounts.google.com", "accounts.google.com"],
     audience: audiences,
+    requiredClaims: ["exp", "sub"],
   });
   const subject = asString(payload.sub);
   if (!subject) throw new Error("Token Google nie zawiera identyfikatora");
   return {
     subject,
     email: asString(payload.email),
+    emailVerified: isVerifiedEmail(payload.email_verified),
     name: asString(payload.name),
   };
 }
 
 export async function verifyAppleIdToken(
   idToken: string,
-  nonce?: string | null,
+  nonce: string | null,
 ): Promise<VerifiedIdentity> {
   const audiences = appleAudiences();
   if (audiences.length === 0) {
@@ -56,18 +63,19 @@ export async function verifyAppleIdToken(
   const { payload } = await jwtVerify(idToken, appleJwks, {
     issuer: "https://appleid.apple.com",
     audience: audiences,
+    requiredClaims: ["exp", "sub"],
   });
   const subject = asString(payload.sub);
   if (!subject) throw new Error("Token Apple nie zawiera identyfikatora");
-  if (nonce) {
-    const hashed = createHash("sha256").update(nonce).digest("hex");
-    if (payload.nonce !== hashed && payload.nonce !== nonce) {
-      throw new Error("Nieprawidłowy nonce Apple");
-    }
+  if (!nonce) throw new Error("Brak nonce Apple");
+  const hashed = createHash("sha256").update(nonce).digest("hex");
+  if (payload.nonce !== hashed) {
+    throw new Error("Nieprawidłowy nonce Apple");
   }
   return {
     subject,
     email: asString(payload.email),
+    emailVerified: isVerifiedEmail(payload.email_verified),
     name: null,
   };
 }

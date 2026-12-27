@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { sql } from "@/lib/db";
-import { applyAdminAndClaim } from "@/lib/ownership";
+import { allowDevLogin, applyAdminAndClaim } from "@/lib/ownership";
 
 export const SESSION_COOKIE = "sila_session";
 export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
@@ -12,10 +12,11 @@ export type AppUser = {
   email: string | null;
   name: string | null;
   is_admin: boolean;
+  email_verified: boolean;
 };
 
 const USER_COLUMNS =
-  "id, provider, provider_subject, email, name, is_admin";
+  "id, provider, provider_subject, email, name, is_admin, email_verified";
 
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -33,7 +34,11 @@ export function readCookie(request: Request, name: string): string | null {
     const eq = trimmed.indexOf("=");
     if (eq <= 0) continue;
     if (trimmed.slice(0, eq) === name) {
-      return decodeURIComponent(trimmed.slice(eq + 1));
+      try {
+        return decodeURIComponent(trimmed.slice(eq + 1));
+      } catch {
+        return null;
+      }
     }
   }
   return null;
@@ -53,7 +58,7 @@ export function clearSessionCookieHeader(request: Request): string {
   return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`;
 }
 
-function cookieSecure(request: Request): boolean {
+export function cookieSecure(request: Request): boolean {
   if (process.env.NODE_ENV === "production") return true;
   const origin = process.env.AUTH_PUBLIC_ORIGIN?.trim() ?? "";
   if (origin.startsWith("https://")) return true;
@@ -64,42 +69,33 @@ export async function upsertUser(input: {
   provider: string;
   subject: string;
   email: string | null;
+  emailVerified?: boolean;
   name: string | null;
 }): Promise<AppUser> {
-  const existing = await sql<AppUser>(
-    `select ${USER_COLUMNS}
-     from app_users
-     where provider = $1 and provider_subject = $2
-     limit 1`,
-    [input.provider, input.subject],
-  );
-  if (existing[0]) {
-    const nextEmail = input.email ?? existing[0].email;
-    const nextName = input.name ?? existing[0].name;
-    if (nextEmail !== existing[0].email || nextName !== existing[0].name) {
-      const updated = await sql<AppUser>(
-        `update app_users
-         set email = $2, name = $3
-         where id = $1
-         returning ${USER_COLUMNS}`,
-        [existing[0].id, nextEmail, nextName],
-      );
-      return applyAdminAndClaim(updated[0] ?? existing[0]);
-    }
-    return applyAdminAndClaim(existing[0]);
-  }
-
-  const created = await sql<AppUser>(
-    `insert into app_users (provider, provider_subject, email, name)
-     values ($1, $2, $3, $4)
+  const rows = await sql<AppUser>(
+    `insert into app_users (provider, provider_subject, email, email_verified, name)
+     values ($1, $2, $3, $4, $5)
+     on conflict (provider, provider_subject) do update
+     set email = coalesce(excluded.email, app_users.email),
+         email_verified = case
+           when excluded.email is not null then excluded.email_verified
+           else app_users.email_verified
+         end,
+         name = coalesce(excluded.name, app_users.name)
      returning ${USER_COLUMNS}`,
-    [input.provider, input.subject, input.email, input.name],
+    [
+      input.provider,
+      input.subject,
+      input.email,
+      input.email !== null && input.emailVerified === true,
+      input.name,
+    ],
   );
-  const row = created[0];
+  const row = rows[0];
   if (!row) {
     throw new Error("Nie udało się utworzyć konta");
   }
-  return applyAdminAndClaim(row);
+  return applyAdminAndClaim(row, { login: true });
 }
 
 export async function createSession(userId: number): Promise<string> {
@@ -117,7 +113,7 @@ export async function getUserBySessionToken(
   token: string,
 ): Promise<AppUser | null> {
   const rows = await sql<AppUser>(
-    `select u.id, u.provider, u.provider_subject, u.email, u.name, u.is_admin
+    `select u.id, u.provider, u.provider_subject, u.email, u.name, u.is_admin, u.email_verified
      from app_sessions s
      join app_users u on u.id = s.user_id
      where s.token_hash = $1 and s.expires_at > now()
@@ -126,6 +122,7 @@ export async function getUserBySessionToken(
   );
   const user = rows[0];
   if (!user) return null;
+  if (user.provider === "dev" && !allowDevLogin()) return null;
   return applyAdminAndClaim({
     ...user,
     is_admin: user.is_admin === true,

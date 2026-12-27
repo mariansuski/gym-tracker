@@ -1,11 +1,12 @@
 import { googleWebConfig } from "@/lib/auth-config";
 import {
+  clearBrowserFlow,
+  consumeBrowserFlow,
   finishLogin,
   loginFailedRedirect,
   originOrError,
 } from "@/lib/auth-http";
 import { exchangeGoogleCode, verifyGoogleIdToken } from "@/lib/oauth";
-import { takeOauthState } from "@/lib/session-store";
 
 export const dynamic = "force-dynamic";
 
@@ -32,24 +33,36 @@ export async function GET(request: Request) {
     if (code === "" || state === "") {
       return loginFailedRedirect("Niepełna odpowiedź Google");
     }
-    const stored = await takeOauthState(state, "google");
+    const stored = await consumeBrowserFlow(request, "google", state);
     if (!stored) {
       return loginFailedRedirect("Sesja logowania Google wygasła");
     }
 
-    const idToken = await exchangeGoogleCode({
-      code,
-      redirectUri: `${origin.origin}/api/auth/google/callback`,
-    });
-    const identity = await verifyGoogleIdToken(idToken);
-    return finishLogin({
-      request,
-      provider: "google",
-      subject: identity.subject,
-      email: identity.email,
-      name: identity.name,
-      redirect: true,
-    });
+    try {
+      const idToken = await exchangeGoogleCode({
+        code,
+        redirectUri: `${origin.origin}/api/auth/google/callback`,
+      });
+      const identity = await verifyGoogleIdToken(idToken);
+      const response = await finishLogin({
+        request,
+        provider: "google",
+        subject: identity.subject,
+        email: identity.email,
+        emailVerified: identity.emailVerified,
+        name: identity.name,
+        redirect: true,
+      });
+      return clearBrowserFlow(response, request, "google", state);
+    } catch (error) {
+      console.error("google callback", error);
+      return clearBrowserFlow(
+        loginFailedRedirect("Logowanie Google nie powiodło się"),
+        request,
+        "google",
+        state,
+      );
+    }
   } catch (error) {
     console.error("google callback", error);
     return loginFailedRedirect("Logowanie Google nie powiodło się");

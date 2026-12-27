@@ -37,6 +37,7 @@ export async function POST(request: Request) {
       provider: "google",
       subject: identity.subject,
       email: identity.email,
+      emailVerified: identity.emailVerified,
       name: identity.name,
     });
   } catch (error) {

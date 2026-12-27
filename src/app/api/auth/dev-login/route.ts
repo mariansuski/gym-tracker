@@ -27,6 +27,7 @@ export async function POST(request: Request) {
     provider: "dev",
     subject: email,
     email,
+    emailVerified: true,
     name,
   });
 }

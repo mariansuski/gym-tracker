@@ -1,5 +1,7 @@
 import { appleWebConfig } from "@/lib/auth-config";
 import {
+  clearBrowserFlow,
+  consumeBrowserFlow,
   finishLogin,
   loginFailedRedirect,
   originOrError,
@@ -10,7 +12,6 @@ import {
   parseAppleUserName,
   verifyAppleIdToken,
 } from "@/lib/oauth";
-import { takeOauthState } from "@/lib/session-store";
 
 export const dynamic = "force-dynamic";
 
@@ -61,31 +62,48 @@ async function handle(request: Request): Promise<Response> {
   if (payload.state === "") {
     return loginFailedRedirect("Niepełna odpowiedź Apple");
   }
-  const stored = await takeOauthState(payload.state, "apple");
+  const stored = await consumeBrowserFlow(request, "apple", payload.state);
   if (!stored) {
     return loginFailedRedirect("Sesja logowania Apple wygasła");
   }
 
-  let idToken = payload.idToken;
-  if (payload.code !== "") {
-    idToken = await exchangeAppleCode({
-      code: payload.code,
-      redirectUri: `${origin.origin}/api/auth/apple/callback`,
-    });
-  }
-  if (idToken === "") {
-    return loginFailedRedirect("Apple nie zwrócił tokenu tożsamości");
-  }
+  try {
+    let idToken = payload.idToken;
+    if (payload.code !== "") {
+      idToken = await exchangeAppleCode({
+        code: payload.code,
+        redirectUri: `${origin.origin}/api/auth/apple/callback`,
+      });
+    }
+    if (idToken === "") {
+      return clearBrowserFlow(
+        loginFailedRedirect("Apple nie zwrócił tokenu tożsamości"),
+        request,
+        "apple",
+        payload.state,
+      );
+    }
 
-  const identity = await verifyAppleIdToken(idToken, stored.nonce);
-  return finishLogin({
-    request,
-    provider: "apple",
-    subject: identity.subject,
-    email: identity.email,
-    name: parseAppleUserName(payload.user),
-    redirect: true,
-  });
+    const identity = await verifyAppleIdToken(idToken, stored.nonce);
+    const response = await finishLogin({
+      request,
+      provider: "apple",
+      subject: identity.subject,
+      email: identity.email,
+      emailVerified: identity.emailVerified,
+      name: parseAppleUserName(payload.user),
+      redirect: true,
+    });
+    return clearBrowserFlow(response, request, "apple", payload.state);
+  } catch (error) {
+    console.error("apple callback", error);
+    return clearBrowserFlow(
+      loginFailedRedirect("Logowanie Apple nie powiodło się"),
+      request,
+      "apple",
+      payload.state,
+    );
+  }
 }
 
 export async function POST(request: Request) {

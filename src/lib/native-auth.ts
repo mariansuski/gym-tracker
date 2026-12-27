@@ -40,7 +40,23 @@ export async function nativeAppleSignIn(): Promise<{
   const { AppleSignIn, SignInScope } = await import(
     "@capawesome/capacitor-apple-sign-in"
   );
-  const nonce = crypto.randomUUID();
+  const response = await fetch("/api/auth/apple/native/nonce", {
+    method: "POST",
+    credentials: "include",
+    cache: "no-store",
+  });
+  const challenge: unknown = await response.json().catch(() => null);
+  if (
+    !response.ok ||
+    typeof challenge !== "object" ||
+    challenge === null ||
+    !("nonce" in challenge) ||
+    typeof challenge.nonce !== "string" ||
+    challenge.nonce === ""
+  ) {
+    throw new Error("Nie udało się rozpocząć logowania Apple");
+  }
+  const nonce = challenge.nonce;
   const hashed = await sha256Hex(nonce);
   const result = await AppleSignIn.signIn({
     scopes: [SignInScope.Email, SignInScope.FullName],

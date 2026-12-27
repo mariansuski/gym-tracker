@@ -60,7 +60,8 @@ export async function GET(request: Request, { params }: Params) {
                 select cat.name
                 from exercise_catalog c
                 join exercise_categories cat on cat.id = c.category_id
-                where lower(c.name) = lower(e.name)
+                where (c.id = e.catalog_id
+                         or (e.catalog_id is null and lower(c.name) = lower(e.name)))
                   and (c.owner_user_id is null or c.owner_user_id = $2)
                 order by c.owner_user_id nulls first
                 limit 1
