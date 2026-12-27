@@ -8,8 +8,8 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ id: string }> };
 
 export async function PATCH(request: Request, { params }: Params) {
-  const identity = await requireViewer(request);
-  if (identity instanceof Response) return identity;
+  const viewer = await requireViewer(request);
+  if (viewer instanceof Response) return viewer;
 
   const { id } = await params;
   if (!/^\d+$/.test(id)) {
@@ -26,6 +26,8 @@ export async function PATCH(request: Request, { params }: Params) {
   try {
     const result = await updateCatalogExercise(
       sql,
+      viewer.id,
+      viewer.isAdmin,
       Number(id),
       body.name ?? "",
       body.category ?? "",

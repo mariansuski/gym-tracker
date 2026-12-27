@@ -82,7 +82,7 @@ export function DaysView({
             Dni treningowe
           </h2>
           <p className="mt-1 text-sm text-steel">
-            Spis wszystkich zapisanych dni. Filtruj po osobie i jednym dniu z historii.
+            Spis Twoich zapisanych dni. Filtruj po osobie i jednym dniu z historii.
           </p>
         </div>
 

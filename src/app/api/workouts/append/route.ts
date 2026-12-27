@@ -31,6 +31,7 @@ export async function POST(request: Request) {
   try {
     const catalog = await ensureCatalogExercise(
       sql,
+      identity.id,
       body.exerciseName,
       body.category,
     );
@@ -38,7 +39,7 @@ export async function POST(request: Request) {
       return jsonError(catalog.error);
     }
 
-    const person = await resolvePersonId(sql, body);
+    const person = await resolvePersonId(sql, identity.id, body);
     if (!person.ok) {
       return jsonError(person.error, person.status);
     }

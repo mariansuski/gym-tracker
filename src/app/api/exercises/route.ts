@@ -5,14 +5,13 @@ import { sql } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-/** Global exercise catalog. personId is ignored: every trainee sees every exercise. */
 export async function GET(request: Request) {
-  const identity = await requireViewer(request);
-  if (identity instanceof Response) return identity;
+  const viewer = await requireViewer(request);
+  if (viewer instanceof Response) return viewer;
 
   try {
     const url = new URL(request.url);
-    const exercises = await listCatalog(sql, {
+    const exercises = await listCatalog(sql, viewer.id, {
       q: url.searchParams.get("q") ?? undefined,
       category: url.searchParams.get("category") ?? undefined,
     });
@@ -23,18 +22,29 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const identity = await requireViewer(request);
-  if (identity instanceof Response) return identity;
+  const viewer = await requireViewer(request);
+  if (viewer instanceof Response) return viewer;
 
-  let body: { name?: string; category?: string };
+  let body: { name?: string; category?: string; shared?: boolean };
   try {
     body = await request.json();
   } catch {
     return jsonError("Nieprawidłowe dane");
   }
 
+  const shared = body.shared === true;
+  if (shared && !viewer.isAdmin) {
+    return jsonError("Tylko administrator może dodać wspólne ćwiczenie", 403);
+  }
+
   try {
-    const result = await ensureCatalogExercise(sql, body.name ?? "", body.category);
+    const result = await ensureCatalogExercise(
+      sql,
+      viewer.id,
+      body.name ?? "",
+      body.category,
+      shared,
+    );
     if (!result.ok) return jsonError(result.error);
     return Response.json(result.exercise, { status: 201, headers: noStoreHeaders });
   } catch (error) {

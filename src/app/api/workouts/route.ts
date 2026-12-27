@@ -48,11 +48,11 @@ export async function GET(request: Request) {
              from workouts w
              join people p on p.id = w.person_id
              left join exercises e on e.workout_id = w.id
-             where w.person_id = $1
+             where p.owner_user_id = $1 and w.person_id = $2
              group by w.id, p.name
              order by w.workout_date desc, w.id desc
              limit 100`,
-            [Number(personId)],
+            [identity.id, Number(personId)],
           )
         : await sql<WorkoutListItem>(
             `select w.id, w.person_id, p.name as person_name, w.workout_date::text,
@@ -60,9 +60,11 @@ export async function GET(request: Request) {
              from workouts w
              join people p on p.id = w.person_id
              left join exercises e on e.workout_id = w.id
+             where p.owner_user_id = $1
              group by w.id, p.name
              order by w.workout_date desc, w.id desc
              limit 100`,
+            [identity.id],
           );
 
     return Response.json(rows, { headers: noStoreHeaders });
@@ -88,12 +90,12 @@ export async function POST(request: Request) {
   }
 
   try {
-    const catalogError = await ensureCatalogEntries(sql, body.exercises);
+    const catalogError = await ensureCatalogEntries(sql, identity.id, body.exercises);
     if (catalogError) {
       return jsonError(catalogError);
     }
 
-    const person = await resolvePersonId(sql, body);
+    const person = await resolvePersonId(sql, identity.id, body);
     if (!person.ok) {
       return jsonError(person.error, person.status);
     }

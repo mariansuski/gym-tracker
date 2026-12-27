@@ -5,6 +5,7 @@ import {
   SESSION_COOKIE,
   type AppUser,
 } from "@/lib/session-store";
+import { jsonError } from "@/lib/api-error";
 
 export const noStoreHeaders = {
   "cache-control": "private, no-store",
@@ -15,6 +16,7 @@ export type Viewer = {
   email: string;
   name: string;
   provider: string;
+  isAdmin: boolean;
 };
 
 function toViewer(user: AppUser): Viewer {
@@ -23,6 +25,7 @@ function toViewer(user: AppUser): Viewer {
     email: user.email ?? "",
     name: user.name ?? "",
     provider: user.provider,
+    isAdmin: user.is_admin === true,
   };
 }
 
@@ -43,6 +46,17 @@ export async function requireViewer(
       { error: "unauthorized" },
       { status: 401, headers: noStoreHeaders },
     );
+  }
+  return viewer;
+}
+
+export async function requireAdmin(
+  request: Request,
+): Promise<Viewer | Response> {
+  const viewer = await requireViewer(request);
+  if (viewer instanceof Response) return viewer;
+  if (!viewer.isAdmin) {
+    return jsonError("Tylko administrator może to zrobić", 403);
   }
   return viewer;
 }

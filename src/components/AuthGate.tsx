@@ -10,6 +10,7 @@ type Viewer = {
   email: string;
   name: string;
   provider: string;
+  isAdmin: boolean;
 };
 
 export function AuthGate() {

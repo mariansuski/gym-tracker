@@ -27,7 +27,7 @@ export function originOrError(request: Request):
 
 export async function startOauth(input: {
   request: Request;
-  provider: "google" | "apple";
+  provider: "google" | "apple" | "dev";
   nonce: string | null;
   authorizeUrl: (state: string) => string;
 }): Promise<Response> {
@@ -42,7 +42,7 @@ export async function startOauth(input: {
 
 export async function finishLogin(input: {
   request: Request;
-  provider: "google" | "apple";
+  provider: "google" | "apple" | "dev";
   subject: string;
   email: string | null;
   name: string | null;
@@ -70,6 +70,7 @@ export async function finishLogin(input: {
         email: user.email,
         name: user.name,
         provider: user.provider,
+        isAdmin: user.is_admin,
       },
     },
     { headers },

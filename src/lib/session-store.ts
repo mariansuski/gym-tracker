@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { sql } from "@/lib/db";
+import { applyAdminAndClaim } from "@/lib/ownership";
 
 export const SESSION_COOKIE = "sila_session";
 export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
@@ -10,7 +11,11 @@ export type AppUser = {
   provider_subject: string;
   email: string | null;
   name: string | null;
+  is_admin: boolean;
 };
+
+const USER_COLUMNS =
+  "id, provider, provider_subject, email, name, is_admin";
 
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -62,7 +67,7 @@ export async function upsertUser(input: {
   name: string | null;
 }): Promise<AppUser> {
   const existing = await sql<AppUser>(
-    `select id, provider, provider_subject, email, name
+    `select ${USER_COLUMNS}
      from app_users
      where provider = $1 and provider_subject = $2
      limit 1`,
@@ -76,25 +81,25 @@ export async function upsertUser(input: {
         `update app_users
          set email = $2, name = $3
          where id = $1
-         returning id, provider, provider_subject, email, name`,
+         returning ${USER_COLUMNS}`,
         [existing[0].id, nextEmail, nextName],
       );
-      return updated[0] ?? existing[0];
+      return applyAdminAndClaim(updated[0] ?? existing[0]);
     }
-    return existing[0];
+    return applyAdminAndClaim(existing[0]);
   }
 
   const created = await sql<AppUser>(
     `insert into app_users (provider, provider_subject, email, name)
      values ($1, $2, $3, $4)
-     returning id, provider, provider_subject, email, name`,
+     returning ${USER_COLUMNS}`,
     [input.provider, input.subject, input.email, input.name],
   );
   const row = created[0];
   if (!row) {
     throw new Error("Nie udało się utworzyć konta");
   }
-  return row;
+  return applyAdminAndClaim(row);
 }
 
 export async function createSession(userId: number): Promise<string> {
@@ -112,14 +117,19 @@ export async function getUserBySessionToken(
   token: string,
 ): Promise<AppUser | null> {
   const rows = await sql<AppUser>(
-    `select u.id, u.provider, u.provider_subject, u.email, u.name
+    `select u.id, u.provider, u.provider_subject, u.email, u.name, u.is_admin
      from app_sessions s
      join app_users u on u.id = s.user_id
      where s.token_hash = $1 and s.expires_at > now()
      limit 1`,
     [hashToken(token)],
   );
-  return rows[0] ?? null;
+  const user = rows[0];
+  if (!user) return null;
+  return applyAdminAndClaim({
+    ...user,
+    is_admin: user.is_admin === true,
+  });
 }
 
 export async function deleteSession(token: string): Promise<void> {

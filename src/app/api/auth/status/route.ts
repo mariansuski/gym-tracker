@@ -6,6 +6,7 @@ import {
   publicOrigin,
 } from "@/lib/auth-config";
 import { noStoreHeaders } from "@/lib/auth";
+import { allowDevLogin } from "@/lib/ownership";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ export async function GET(request: Request) {
     {
       origin: origin.ok ? origin.origin : null,
       originMissing: origin.ok ? [] : origin.missing,
+      devLogin: allowDevLogin(),
       google: {
         webReady: google.ok && origin.ok,
         nativeReady: google.ok && iosClientId !== "",

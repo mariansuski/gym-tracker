@@ -20,11 +20,15 @@ env -u DATABASE_URL npm run dev
 
 Otwórz [http://127.0.0.1:3000](http://127.0.0.1:3000).
 
-Bez sekretów Google i Apple aplikacja pokazuje ekran logowania i zwraca czytelny błąd konfiguracji. Nie ma logowania zastępczego.
+Bez sekretów Google i Apple aplikacja pokazuje ekran logowania i zwraca czytelny błąd konfiguracji. Lokalnie, poza publikacją, można zalogować się kontem testowym na ekranie logowania. Na opublikowanej aplikacji tego logowania nie ma.
+
+Konta użytkowników są w tej aplikacji (`app_users`). Google i Apple służą tylko do potwierdzenia tożsamości.
 
 ## Logowanie Google i Apple
 
-Konta są w tabelach `app_users` i `app_sessions`. Treningi, osoby, ćwiczenia i kategorie zostają we wspólnej bazie — każdy zalogowany użytkownik widzi te same dane.
+Konta są w tabelach `app_users` i `app_sessions`. Google i Apple tylko potwierdzają logowanie. Każdy użytkownik widzi wyłącznie swoje osoby i treningi. Wspólne ćwiczenia i kategorie dodaje administrator; użytkownik może też dodać prywatne ćwiczenie.
+
+Administrator: ustaw `ADMIN_EMAIL` na adres e-mail konta Google lub Apple właściciela. Jeśli `ADMIN_EMAIL` nie jest ustawione, administratorem zostaje pierwsze konto, które się zaloguje. Przy pierwszym logowaniu administratora istniejące osoby i treningi bez właściciela są przypisywane do tego konta. Istniejące ćwiczenia i kategorie zostają wspólne.
 
 Wymagane zmienne środowiskowe (wartości ustawia właściciel; aplikacja ich nie wymyśla):
 

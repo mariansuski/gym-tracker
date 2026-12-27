@@ -6,12 +6,16 @@ import type { Person } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const identity = await requireViewer(request);
-  if (identity instanceof Response) return identity;
+  const viewer = await requireViewer(request);
+  if (viewer instanceof Response) return viewer;
 
   try {
     const people = await sql<Person>(
-      "select id, name, created_at::text from people order by name asc",
+      `select id, name, created_at::text
+       from people
+       where owner_user_id = $1
+       order by name asc`,
+      [viewer.id],
     );
     return Response.json(people, { headers: noStoreHeaders });
   } catch (error) {
@@ -20,8 +24,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const identity = await requireViewer(request);
-  if (identity instanceof Response) return identity;
+  const viewer = await requireViewer(request);
+  if (viewer instanceof Response) return viewer;
 
   let body: { name?: string };
   try {
@@ -37,8 +41,11 @@ export async function POST(request: Request) {
 
   try {
     const existing = await sql<Person>(
-      "select id, name, created_at::text from people where lower(name) = lower($1) limit 1",
-      [name],
+      `select id, name, created_at::text
+       from people
+       where owner_user_id = $1 and lower(name) = lower($2)
+       limit 1`,
+      [viewer.id, name],
     );
     if (existing[0]) {
       return Response.json(existing[0], { headers: noStoreHeaders });
@@ -46,15 +53,20 @@ export async function POST(request: Request) {
 
     try {
       const created = await sql<Person>(
-        "insert into people (name) values ($1) returning id, name, created_at::text",
-        [name],
+        `insert into people (name, owner_user_id)
+         values ($1, $2)
+         returning id, name, created_at::text`,
+        [name, viewer.id],
       );
       return Response.json(created[0], { status: 201, headers: noStoreHeaders });
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
       const again = await sql<Person>(
-        "select id, name, created_at::text from people where lower(name) = lower($1) limit 1",
-        [name],
+        `select id, name, created_at::text
+         from people
+         where owner_user_id = $1 and lower(name) = lower($2)
+         limit 1`,
+        [viewer.id, name],
       );
       if (again[0]) {
         return Response.json(again[0], { headers: noStoreHeaders });

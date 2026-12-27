@@ -35,10 +35,10 @@ export async function GET(request: Request) {
               w.notes, w.created_at::text
        from workouts w
        join people p on p.id = w.person_id
-       where w.person_id = $1 and w.workout_date = $2::date
+       where p.owner_user_id = $1 and w.person_id = $2 and w.workout_date = $3::date
        order by w.id asc
        limit 1`,
-      [Number(personId), date],
+      [identity.id, Number(personId), date],
     );
 
     if (!workouts[0]) {
@@ -52,13 +52,21 @@ export async function GET(request: Request) {
       category: string | null;
       position: number;
     }>(
-      `select e.id, e.name, cat.name as category, e.position
+      `select e.id, e.name,
+              (
+                select cat.name
+                from exercise_catalog c
+                join exercise_categories cat on cat.id = c.category_id
+                where lower(c.name) = lower(e.name)
+                  and (c.owner_user_id is null or c.owner_user_id = $2)
+                order by c.owner_user_id nulls first
+                limit 1
+              ) as category,
+              e.position
        from exercises e
-       left join exercise_catalog c on lower(c.name) = lower(e.name)
-       left join exercise_categories cat on cat.id = c.category_id
        where e.workout_id = $1
        order by e.position asc, e.id asc`,
-      [workoutId],
+      [workoutId, identity.id],
     );
 
     const sets =

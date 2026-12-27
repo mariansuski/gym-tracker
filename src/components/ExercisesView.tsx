@@ -5,8 +5,13 @@ import { apiErrorMessage } from "@/lib/format";
 import { reloadIfSignedOut } from "@/lib/session";
 import { CategoryPicker, resolvedCategoryName } from "./CategoryPicker";
 
-type CatalogExercise = { id: number; name: string; category: string };
-type Category = { id: number; name: string };
+type CatalogExercise = {
+  id: number;
+  name: string;
+  category: string;
+  shared: boolean;
+};
+type Category = { id: number; name: string; shared?: boolean };
 
 export function ExercisesView({ onChanged }: { onChanged: () => void }) {
   const [exercises, setExercises] = useState<CatalogExercise[]>([]);
@@ -173,8 +178,9 @@ export function ExercisesView({ onChanged }: { onChanged: () => void }) {
         <div>
           <h2 className="font-display text-2xl tracking-tight text-ink">Ćwiczenia</h2>
           <p className="mt-1 text-sm text-steel">
-            Wspólna lista dla wszystkich osób. Szukaj po nazwie albo kategorii.
-            Dotknij ćwiczenia, żeby zmienić nazwę lub kategorię.
+            Wspólne ćwiczenia od administratora oraz Twoje prywatne. Inni
+            użytkownicy nie widzą Twoich prywatnych pozycji. Szukaj po nazwie
+            albo kategorii. Prywatne ćwiczenie możesz edytować.
           </p>
         </div>
 
@@ -272,14 +278,21 @@ export function ExercisesView({ onChanged }: { onChanged: () => void }) {
                   <button
                     type="button"
                     className="flex min-h-11 w-full items-center justify-between gap-3 text-left"
-                    onClick={() => startEdit(ex)}
+                    onClick={() => {
+                      if (!ex.shared) startEdit(ex);
+                    }}
                   >
                     <span className="font-medium text-ink">{ex.name}</span>
                     <span className="flex shrink-0 items-center gap-2">
+                      <span className="rounded-full bg-steel/10 px-2.5 py-1 text-xs font-semibold text-steel">
+                        {ex.shared ? "Wspólne" : "Prywatne"}
+                      </span>
                       <span className="rounded-full bg-teal/10 px-2.5 py-1 text-xs font-semibold text-teal-deep">
                         {ex.category}
                       </span>
-                      <span className="text-xs font-semibold text-teal">Edytuj</span>
+                      {ex.shared ? null : (
+                        <span className="text-xs font-semibold text-teal">Edytuj</span>
+                      )}
                     </span>
                   </button>
                 )}
@@ -290,7 +303,10 @@ export function ExercisesView({ onChanged }: { onChanged: () => void }) {
       </section>
 
       <form onSubmit={handleSubmit} className="space-y-4 border-t border-steel/10 pt-6">
-        <h3 className="font-display text-xl tracking-tight text-ink">Dodaj ćwiczenie</h3>
+        <h3 className="font-display text-xl tracking-tight text-ink">Dodaj prywatne ćwiczenie</h3>
+        <p className="text-sm text-steel">
+          To ćwiczenie zobaczysz tylko Ty. Wspólne ćwiczenia dodaje administrator.
+        </p>
         <label className="block space-y-1.5">
           <span className="text-xs font-semibold uppercase tracking-[0.16em] text-steel">
             Nazwa
